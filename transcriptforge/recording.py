@@ -73,6 +73,9 @@ class PlaybackAudioRecorder:
         self.blocksize = blocksize
         self.output_path: Path | None = None
         self._stop_event = threading.Event()
+        self._pause_event = threading.Event()
+        self._state_lock = threading.Lock()
+        self._transition_generation = 0
         self._thread: threading.Thread | None = None
 
     def start(self) -> Path:
@@ -85,7 +88,34 @@ class PlaybackAudioRecorder:
         return self.output_path
 
     def stop(self) -> None:
-        self._stop_event.set()
+        with self._state_lock:
+            if not self._stop_event.is_set():
+                self._transition_generation += 1
+                self._stop_event.set()
+
+    def pause(self) -> bool:
+        """Pause saving audio while continuing to drain the playback device."""
+        with self._state_lock:
+            if self._thread is None or not self._thread.is_alive() or self._stop_event.is_set():
+                return False
+            if not self._pause_event.is_set():
+                self._transition_generation += 1
+                self._pause_event.set()
+            return True
+
+    def resume(self) -> bool:
+        """Resume saving audio after a pause."""
+        with self._state_lock:
+            if self._thread is None or not self._thread.is_alive() or self._stop_event.is_set():
+                return False
+            if self._pause_event.is_set():
+                self._transition_generation += 1
+                self._pause_event.clear()
+            return True
+
+    @property
+    def is_paused(self) -> bool:
+        return self._pause_event.is_set()
 
     def join(self, timeout: float | None = None) -> None:
         if self._thread is not None:
@@ -106,7 +136,17 @@ class PlaybackAudioRecorder:
                 output.setframerate(self.sample_rate)
                 self.callback("started", path)
                 while not self._stop_event.is_set():
+                    with self._state_lock:
+                        read_generation = self._transition_generation
                     data = np.asarray(capture.record(numframes=self.blocksize // 2))
+                    with self._state_lock:
+                        should_write = (
+                            not self._stop_event.is_set()
+                            and not self._pause_event.is_set()
+                            and read_generation == self._transition_generation
+                        )
+                    if not should_write:
+                        continue
                     if data.size == 0:
                         continue
                     if data.ndim == 1:

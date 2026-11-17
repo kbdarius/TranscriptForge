@@ -44,8 +44,9 @@ class App(tk.Tk):
         self.content_provider_history = ContentProviderHistory()
         default_live_folder = self.live_recording_settings.folder or self.recording_settings.folder or str(Path.home() / "Recordings")
         self.live_recording_folder_var = tk.StringVar(value=default_live_folder)
-        self.live_recorder = None; self._capture_should_transcribe = False; self._capture_discard = False; self._close_after_capture = False; self._pending_live_transcription = False
+        self.live_recorder = None; self._live_recording_state = "idle"; self._capture_should_transcribe = False; self._capture_discard = False; self._close_after_capture = False; self._pending_live_transcription = False
         self.input_var = tk.StringVar(); self.folder_var = tk.StringVar(); self.filename_var = tk.StringVar(); self.meeting_var = tk.StringVar(); self.model_var = tk.StringVar(value="small.en"); self.language_var = tk.StringVar(value="en"); self.expected_speakers_var = tk.StringVar(); self.status_var = tk.StringVar(value="Select an audio or video file.")
+        self.recording_state_var = tk.StringVar(value="NOT RECORDING")
         self.generate_copilot_summary = tk.BooleanVar(value=False); self.summary_project_context_var = tk.StringVar(value=DEFAULT_PROJECT_CONTEXT); self.summary_provider_var = tk.StringVar(value=GITHUB_COPILOT_PROVIDER); self.summary_github_account_var = tk.StringVar(value=""); self.copilot_model_var = tk.StringVar(value=MODEL_ID); self.copilot_model_display_var = tk.StringVar(value=MODEL_NAME); self.copilot_model_ids_by_label = {MODEL_NAME: MODEL_ID}; self.summary_model_ids = {GITHUB_COPILOT_PROVIDER: MODEL_ID, CHATGPT_PROVIDER: DEFAULT_MODEL_ID}; self.copilot_status_var = tk.StringVar(value="Connection not checked"); self.copilot_status_label = None; self.copilot_test_button = None; self.copilot_scan_button = None; self.copilot_model_combo = None; self.copilot_provider_combo = None; self.copilot_connect_button = None; self.copilot_account_combo = None; self.copilot_account_scan_button = None; self.copilot_account_display_var = tk.StringVar(value="Refresh accounts to choose a GitHub account"); self.copilot_account_ids_by_label = {}; self.github_accounts: list[GitHubAccountOption] = []; self.github_account_scan_token = 0; self.copilot_request_client = None; self.copilot_dialog = None; self.copilot_validation_token = 0; self.chatgpt_authenticator = ChatGPTAuthenticator()
         self.filename_templates = FilenameTemplateSettings(); self._job_controls = []; self._build(); self._load_preferences(); self.identify_speakers.set(self.identify_speakers.get() or identify_speakers); self.model_var.trace_add("write", lambda *_: self._update_model_button()); self._update_model_button(); self.after(100, self._poll); self.after(150, lambda: self._startup(initial_input, auto_start, prompt_recording_folder, recording_folder)); self.after(250, self._load_outlook_meetings)
         self.protocol("WM_DELETE_WINDOW", self._close_application)
@@ -54,13 +55,18 @@ class App(tk.Tk):
     def _build(self):
         root = ttk.Frame(self, padding=12); root.pack(fill="both", expand=True); root.columnconfigure(1, weight=1)
         self._meeting_row(root, 0); self.input_entry = self._row(root, 1, "Input file", self.input_var, self._browse_input); self._folder_row(root, 2); self.filename_entry = self._row(root, 3, "Output filename", self.filename_var, None)
-        ttk.Label(root, text="Whisper model").grid(row=4, column=0, sticky="w", pady=5); ttk.Combobox(root, textvariable=self.model_var, values=MODEL_NAMES, state="readonly").grid(row=4, column=1, sticky="ew", pady=5); self.download_button = ttk.Button(root, text="Download model", command=self._download); self.download_button.grid(row=4, column=2, padx=5); self.setup_button = ttk.Button(root, text="⚙", width=3, command=self._open_setup); self.setup_button.grid(row=1, column=3, padx=(8, 0)); self._job_controls.append(self.setup_button)
+        ttk.Label(root, text="Whisper model").grid(row=4, column=0, sticky="w", pady=5); self.model_combo = ttk.Combobox(root, textvariable=self.model_var, values=MODEL_NAMES, state="readonly"); self.model_combo.grid(row=4, column=1, sticky="ew", pady=5); self.download_button = ttk.Button(root, text="Download model", command=self._download); self.download_button.grid(row=4, column=2, padx=5); self.setup_button = ttk.Button(root, text="⚙", width=3, command=self._open_setup); self.setup_button.grid(row=1, column=3, padx=(8, 0)); self._job_controls.extend([self.model_combo, self.download_button, self.setup_button])
         self.retain = tk.BooleanVar(); self.include_timestamps = tk.BooleanVar(value=True); self.open_after = tk.BooleanVar(value=True); self.identify_speakers = tk.BooleanVar(value=False); self.rename_source = tk.BooleanVar(value=True)
-        self.progress = ttk.Progressbar(root, mode="determinate"); self.progress.grid(row=5, column=0, columnspan=4, sticky="ew", pady=8); ttk.Label(root, textvariable=self.status_var).grid(row=6, column=0, columnspan=4, sticky="w")
+        self.progress = ttk.Progressbar(root, mode="determinate"); self.progress.grid(row=5, column=0, columnspan=4, sticky="ew", pady=8)
+        status_row = ttk.Frame(root); status_row.grid(row=6, column=0, columnspan=4, sticky="ew"); status_row.columnconfigure(0, weight=1)
+        ttk.Label(status_row, textvariable=self.status_var).grid(row=0, column=0, sticky="w")
+        self.recording_state_label = tk.Label(status_row, textvariable=self.recording_state_var, padx=8, pady=3, bg="#5f6368", fg="white")
+        self.recording_state_label.grid(row=0, column=1, sticky="e")
         self.log = tk.Text(root, height=15, state="disabled", wrap="word"); self.log.grid(row=7, column=0, columnspan=4, sticky="nsew", pady=8); root.rowconfigure(7, weight=1)
         self.new_button = ttk.Button(root, text="New transcription", command=self._new_transcription); self.new_button.grid(row=8, column=0, sticky="w")
         actions = ttk.Frame(root); actions.grid(row=8, column=1, columnspan=3, sticky="e")
         self.record_button = ttk.Button(actions, text="Record system audio", command=self._toggle_live_recording); self.record_button.pack(side="left", padx=4); self._job_controls.append(self.record_button)
+        self.pause_button = ttk.Button(actions, text="Pause recording", command=self._toggle_live_recording_pause, state="disabled"); self.pause_button.pack(side="left", padx=4)
         self.transcribe_button = ttk.Button(actions, text="Transcribe", command=self._start, state="disabled"); self.transcribe_button.pack(side="left", padx=4)
         self.cancel_button = ttk.Button(actions, text="Cancel", command=self._cancel, state="disabled"); self.cancel_button.pack(side="left", padx=4)
         self.append_button = ttk.Button(actions, text="Add content", command=self._append_content, state="disabled"); self.append_button.pack(side="left", padx=4)
@@ -227,9 +233,10 @@ class App(tk.Tk):
         self.outlook_ready = True
         self.outlook_meetings = meetings
         values = [meeting.display for meeting in meetings]
-        self.meeting_combo.configure(values=values, state="readonly")
-        self.refresh_meetings_button.configure(state="normal")
-        self.outlook_date_button.configure(state="normal")
+        controls_enabled = not App._job_is_active(self)
+        self.meeting_combo.configure(values=values, state="readonly" if controls_enabled else "disabled")
+        self.refresh_meetings_button.configure(state="normal" if controls_enabled else "disabled")
+        self.outlook_date_button.configure(state="normal" if controls_enabled else "disabled")
         selected = self._matching_scheduled_meeting(meetings, self.selected_outlook_meeting)
         if selected is None:
             self.selected_outlook_meeting = None
@@ -1231,6 +1238,44 @@ class App(tk.Tk):
         else:
             self._start_live_recording()
 
+    def _set_live_recording_state(self, state):
+        self._live_recording_state = state
+        presentations = {
+            "idle": ("NOT RECORDING", "#5f6368", "white"),
+            "starting": ("STARTING RECORDING", "#1565c0", "white"),
+            "recording": ("RECORDING", "#b00020", "white"),
+            "paused": ("PAUSED - AUDIO NOT SAVED", "#f9a825", "black"),
+            "finalizing": ("FINALIZING RECORDING", "#1565c0", "white"),
+            "discarding": ("DISCARDING RECORDING", "#5f6368", "white"),
+            "saving": ("SAVING RECORDING", "#1565c0", "white"),
+        }
+        text, background, foreground = presentations[state]
+        self.recording_state_var.set(text)
+        self.recording_state_label.configure(bg=background, fg=foreground)
+        self.pause_button.configure(
+            text="Resume recording" if state == "paused" else "Pause recording",
+            state="normal" if state in {"recording", "paused"} else "disabled",
+        )
+
+    def _toggle_live_recording_pause(self):
+        recorder = self.live_recorder
+        state = self._live_recording_state
+        if recorder is None or state not in {"recording", "paused"}:
+            return
+        if state == "recording":
+            if not recorder.pause():
+                return
+            self._set_live_recording_state("paused")
+            self.status_var.set("Recording paused. Playback audio is not being saved.")
+            self._write_log("Paused live system-audio recording.")
+        else:
+            if not recorder.resume():
+                return
+            self._set_live_recording_state("recording")
+            self.status_var.set("Recording system playback. Stop when the meeting ends.")
+            self._write_log("Resumed live system-audio recording.")
+        self.pause_button.focus_set()
+
     def _start_live_recording(self):
         controller_thread = getattr(self.controller, "thread", None)
         if self._pending_live_transcription or getattr(self, "awaiting_transcription", False) or (
@@ -1261,6 +1306,7 @@ class App(tk.Tk):
         self._capture_discard = False
         self._close_after_capture = False
         self._set_job_fields_enabled(False)
+        self._set_live_recording_state("starting")
         self.record_button.configure(text="Starting recording...", state="disabled")
         self.transcribe_button.configure(state="disabled")
         self.new_button.configure(state="disabled")
@@ -1274,6 +1320,7 @@ class App(tk.Tk):
             return
         self._capture_should_transcribe = True
         self._capture_discard = False
+        self._set_live_recording_state("finalizing")
         self.record_button.configure(text="Finalizing recording...", state="disabled")
         self.cancel_button.configure(state="disabled")
         self.status_var.set("Stopping and saving the live recording...")
@@ -1289,6 +1336,7 @@ class App(tk.Tk):
                 return
             self._capture_should_transcribe = False
             self._capture_discard = True
+            self._set_live_recording_state("discarding")
             self.record_button.configure(text="Discarding recording...", state="disabled")
             self.cancel_button.configure(state="disabled")
             self.status_var.set("Stopping and discarding the live recording...")
@@ -1297,6 +1345,7 @@ class App(tk.Tk):
         if self.controller:
             self.controller.cancel()
             self.status_var.set("Cancellation requested...")
+            self.cancel_button.configure(state="disabled")
 
     def _close_application(self):
         if self.live_recorder is None:
@@ -1317,6 +1366,7 @@ class App(tk.Tk):
         self._capture_should_transcribe = False
         self._capture_discard = False
         self._close_after_capture = True
+        self._set_live_recording_state("saving")
         self.record_button.configure(text="Saving recording...", state="disabled")
         self.cancel_button.configure(state="disabled")
         self.status_var.set("Finalizing the recording before closing...")
@@ -1346,6 +1396,7 @@ class App(tk.Tk):
         self._capture_should_transcribe = False
         self._capture_discard = False
         self._close_after_capture = False
+        self._set_live_recording_state("idle")
         self._reset()
         if discard:
             try:
@@ -1396,6 +1447,7 @@ class App(tk.Tk):
         self._capture_should_transcribe = False
         self._capture_discard = False
         self._close_after_capture = False
+        self._set_live_recording_state("idle")
         self._reset()
         saved_path = Path(path) if path is not None else None
         if discard and saved_path is not None:
@@ -1430,20 +1482,29 @@ class App(tk.Tk):
         if not self._pending_live_transcription or self.outlook_loading:
             return
         self._pending_live_transcription = False
-        self.record_button.configure(state="normal")
-        self.transcribe_button.configure(state="normal" if self.input_var.get() else "disabled")
-        self.new_button.configure(state="normal")
+        self.record_button.configure(state="disabled")
+        self.transcribe_button.configure(state="disabled")
+        self.new_button.configure(state="disabled")
+        self.append_button.configure(state="disabled")
         self.status_var.set("Recording saved. Starting transcription...")
         self.after_idle(self._start)
 
     def _remember_output_location(self, location: Path):
         self.output_history.remember(location); self.folder_combo.configure(values=self.output_history.locations); self.folder_var.set(str(location))
     def _write_log(self, text): self.log.configure(state="normal"); self.log.insert("end", text + "\n"); self.log.see("end"); self.log.configure(state="disabled")
+    def _job_is_active(self):
+        controller_thread = getattr(getattr(self, "controller", None), "thread", None)
+        return (
+            getattr(self, "_live_recording_state", "idle") != "idle"
+            or getattr(self, "_pending_live_transcription", False)
+            or getattr(self, "awaiting_transcription", False)
+            or (controller_thread is not None and controller_thread.is_alive())
+        )
     def _update_model_button(self):
         if not hasattr(self, "download_button"):
             return
         installed = model_available(self.model_var.get())
-        self.download_button.configure(text="Model installed" if installed else "Download model", state="disabled" if installed else "normal")
+        self.download_button.configure(text="Model installed" if installed else "Download model", state="disabled" if installed or self._job_is_active() else "normal")
     def _start(self, *, meeting_override=None, use_meeting_override=False, max_speakers=None):
         if self.outlook_loading and not use_meeting_override:
             return messagebox.showinfo(
@@ -1478,7 +1539,7 @@ class App(tk.Tk):
         identify_speakers = self.identify_speakers.get() or meeting is not None or max_speakers is not None
         if identify_speakers and not self.identify_speakers.get():
             self._write_log("Speaker identification is enabled for this recording because a meeting or speaker limit was selected.")
-        self.active_source = source; self.active_output = output; self.active_meeting = meeting; self._recent_speaker_names = []; self.controller = TranscriptionController(lambda k, v: self.events.put((k, v)), self._summary_client); self._set_job_fields_enabled(False); self.transcribe_button.configure(state="disabled"); self.new_button.configure(state="disabled"); self.cancel_button.configure(state="normal"); self.progress["value"] = 0; self._write_log("Starting local transcription..."); self.controller.start(source, output, self.model_var.get(), self.language_var.get(), self.retain.get(), self.include_timestamps.get(), identify_speakers, self.rename_source.get(), self.rename_overwrite, expected_speakers, max_speakers, meeting is not None, self.generate_copilot_summary.get(), self.summary_project_context_var.get(), meeting.subject if meeting is not None else "", self.copilot_model_var.get(), self.summary_provider_var.get())
+        self.active_source = source; self.active_output = output; self.active_meeting = meeting; self._recent_speaker_names = []; self.controller = TranscriptionController(lambda k, v: self.events.put((k, v)), self._summary_client); self._set_job_fields_enabled(False); self.transcribe_button.configure(state="disabled"); self.new_button.configure(state="disabled"); self.append_button.configure(state="disabled"); self.cancel_button.configure(state="normal"); self.progress["value"] = 0; self._write_log("Starting local transcription..."); self.controller.start(source, output, self.model_var.get(), self.language_var.get(), self.retain.get(), self.include_timestamps.get(), identify_speakers, self.rename_source.get(), self.rename_overwrite, expected_speakers, max_speakers, meeting is not None, self.generate_copilot_summary.get(), self.summary_project_context_var.get(), meeting.subject if meeting is not None else "", self.copilot_model_var.get(), self.summary_provider_var.get())
 
     @staticmethod
     def _outlook_speaker_names(meeting):
@@ -1516,7 +1577,7 @@ class App(tk.Tk):
         self.download_button.configure(state="disabled", text="Downloading...")
         def work():
             try: download_model(name); self.events.put(("model_ready", name)); self.events.put(("log", f"Model {name} is ready."))
-            except Exception as exc: self.events.put(("error", str(exc)))
+            except Exception as exc: self.events.put(("model_error", str(exc)))
         threading.Thread(target=work, daemon=True).start()
     def _write_sample(self, source: Path, start: float, end: float, target: Path) -> None:
         with wave.open(str(source), "rb") as reader:
@@ -1952,29 +2013,35 @@ class App(tk.Tk):
                 elif kind == "status": self.status_var.set(value)
                 elif kind == "log": self._write_log(str(value))
                 elif kind == "model_ready": self._update_model_button()
+                elif kind == "model_error":
+                    self._write_log(f"Model download failed: {value}")
+                    messagebox.showerror(self._window_title("Model download failed"), str(value), parent=self)
+                    self._update_model_button()
                 elif kind == "copilot_models": self._finish_copilot_model_scan(value)
                 elif kind == "github_accounts": self._finish_github_account_scan(value)
                 elif kind == "chatgpt_connection": self._finish_chatgpt_connection(value)
                 elif kind == "copilot_validation": self._finish_copilot_validation(value)
                 elif kind == "outlook_meetings": self._set_outlook_meetings(value); self._maybe_start_pending_live_transcription()
                 elif kind == "outlook_error":
-                    self.outlook_loading = False; self.outlook_ready = True; self.refresh_meetings_button.configure(state="normal"); self.outlook_date_button.configure(state="normal")
+                    self.outlook_loading = False; self.outlook_ready = True; controls_enabled = not self._job_is_active(); self.refresh_meetings_button.configure(state="normal" if controls_enabled else "disabled"); self.outlook_date_button.configure(state="normal" if controls_enabled else "disabled")
                     if self.selected_outlook_meeting is None:
                         self.meeting_combo.configure(values=(), state="disabled"); self.meeting_var.set(f"Outlook calendar unavailable for {self.outlook_meeting_date:%Y-%m-%d}")
                     else:
-                        self.meeting_combo.configure(values=[self.selected_outlook_meeting.display], state="readonly"); self.meeting_var.set(self.selected_outlook_meeting.display)
+                        self.meeting_combo.configure(values=[self.selected_outlook_meeting.display], state="readonly" if controls_enabled else "disabled"); self.meeting_var.set(self.selected_outlook_meeting.display)
                     self._write_log(f"Could not read Outlook meetings for {self.outlook_meeting_date:%Y-%m-%d}: {value}"); self._maybe_start_pending_live_transcription()
                 elif kind == "scheduled_meetings": self._set_scheduled_meetings(*value)
                 elif kind == "scheduled_meeting_error": self._set_scheduled_meeting_error(*value)
                 elif kind == "live_recording_started":
-                    if self.live_recorder is not None:
+                    if self.live_recorder is not None and self._live_recording_state == "starting":
+                        self._set_live_recording_state("recording")
                         self.record_button.configure(text="Stop & transcribe", state="normal")
                         self.status_var.set("Recording system playback. Stop when the meeting ends.")
                         self._write_log(f"Recording system playback to {value}")
                 elif kind == "live_recording_completed": self._finish_live_recording(Path(value))
                 elif kind == "live_recording_error": self._fail_live_recording(value)
                 elif kind == "speaker_review": self._show_speaker_review(value)
-                elif kind == "ready": self.awaiting_transcription = True; self._set_job_fields_enabled(True, include_input=False); self.transcribe_button.configure(state="normal", text="Start transcription"); self.status_var.set(str(value)); self._write_log(str(value))
+                elif kind == "ready":
+                    self.awaiting_transcription = True; self._set_job_fields_enabled(True, include_input=False); self.meeting_combo.configure(state="disabled"); self.outlook_date_button.configure(state="disabled"); self.refresh_meetings_button.configure(state="disabled"); self.model_combo.configure(state="disabled"); self.download_button.configure(state="disabled"); self.setup_button.configure(state="disabled"); self.append_button.configure(state="disabled"); self.transcribe_button.configure(state="normal", text="Start transcription"); self.status_var.set(str(value)); self._write_log(str(value))
                 elif kind == "done": self.status_var.set("Completed"); self._write_log(f"Wrote {value}"); self._remember_output_location(Path(value).parent); self._record_history("completed", Path(value)); self._complete(); self.append_button.configure(state="normal"); self._open_output(value) if self.open_after.get() else None
                 elif kind == "cancelled": self.status_var.set("Cancelled"); self._write_log(str(value)); self._record_history("cancelled"); self._reset(); self._update_model_button()
                 elif kind == "error": self.status_var.set("Error"); self._write_log(str(value)); self._record_history("failed"); messagebox.showerror(self._window_title("Transcription failed"), str(value)); self._reset(); self._update_model_button()
@@ -1987,7 +2054,7 @@ class App(tk.Tk):
         self.filename_entry.configure(state=state); self.folder_combo.configure(state=state)
         for control in self._job_controls:
             if (include_setup or control is not self.setup_button) and (include_input or control is not self.input_browse_button):
-                control.configure(state=("readonly" if enabled and control is self.meeting_combo else state))
+                control.configure(state=("readonly" if enabled and control in {self.meeting_combo, self.model_combo} else state))
         if enabled and (
             getattr(self, "awaiting_transcription", False)
             or self._pending_live_transcription
@@ -1996,17 +2063,22 @@ class App(tk.Tk):
     def _reset(self):
         self.awaiting_transcription = False
         self._set_job_fields_enabled(True)
+        self._set_live_recording_state("idle")
         self.record_button.configure(text="Record system audio", state="normal")
         self.transcribe_button.configure(state="normal" if self.input_var.get() else "disabled", text="Transcribe")
         self.new_button.configure(state="normal")
+        self.append_button.configure(state="disabled")
         self.cancel_button.configure(text="Cancel", command=self._cancel, state="disabled")
+        self._update_model_button()
     def _complete(self):
         self.awaiting_transcription = False
         self._set_job_fields_enabled(True)
+        self._set_live_recording_state("idle")
         self.record_button.configure(text="Record system audio", state="normal")
         self.transcribe_button.configure(state="disabled", text="Transcribe")
         self.new_button.configure(state="normal")
         self.cancel_button.configure(text="Cancel", command=self._cancel, state="disabled")
+        self._update_model_button()
     def _record_history(self, status, output=None):
         source = getattr(self, "active_source", None)
         if source:

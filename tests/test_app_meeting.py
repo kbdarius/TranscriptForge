@@ -73,6 +73,90 @@ class _FakeButton(_FakeDialog):
         self.focused = True
 
 
+class RecordingControlTests(unittest.TestCase):
+    def _state(self):
+        state = SimpleNamespace(
+            _live_recording_state="idle",
+            recording_state_var=_FakeVariable(),
+            recording_state_label=_FakeButton(),
+            pause_button=_FakeButton(),
+        )
+        state._set_live_recording_state = MethodType(App._set_live_recording_state, state)
+        return state
+
+    def test_paused_state_uses_text_color_and_resume_action(self):
+        state = self._state()
+
+        App._set_live_recording_state(state, "paused")
+
+        self.assertEqual(state.recording_state_var.get(), "PAUSED - AUDIO NOT SAVED")
+        self.assertEqual(state.recording_state_label.options["bg"], "#f9a825")
+        self.assertEqual(state.pause_button.options["text"], "Resume recording")
+        self.assertEqual(state.pause_button.options["state"], "normal")
+
+    def test_pause_and_resume_keep_focus_on_the_same_button(self):
+        recorder = SimpleNamespace(pause=Mock(return_value=True), resume=Mock(return_value=True))
+        state = self._state()
+        state.live_recorder = recorder
+        state.status_var = _FakeVariable()
+        state._write_log = Mock()
+        state._live_recording_state = "recording"
+
+        App._toggle_live_recording_pause(state)
+        self.assertEqual(state._live_recording_state, "paused")
+        self.assertTrue(state.pause_button.focused)
+        recorder.pause.assert_called_once_with()
+
+        App._toggle_live_recording_pause(state)
+        self.assertEqual(state._live_recording_state, "recording")
+        recorder.resume.assert_called_once_with()
+
+    def test_cancel_request_is_disabled_immediately(self):
+        controller = SimpleNamespace(cancel=Mock())
+        state = SimpleNamespace(
+            live_recorder=None,
+            controller=controller,
+            status_var=_FakeVariable(),
+            cancel_button=_FakeButton(),
+        )
+
+        App._cancel(state)
+
+        controller.cancel.assert_called_once_with()
+        self.assertEqual(state.status_var.get(), "Cancellation requested...")
+        self.assertEqual(state.cancel_button.options["state"], "disabled")
+
+    def test_calendar_result_does_not_reenable_controls_during_recording(self):
+        meeting = OutlookMeeting(
+            "Example Standup",
+            datetime(2026, 9, 28, 8, 45),
+            datetime(2026, 9, 28, 9, 0),
+            "Sample Organizer",
+            (),
+        )
+        state = SimpleNamespace(
+            _live_recording_state="recording",
+            _pending_live_transcription=False,
+            awaiting_transcription=False,
+            controller=None,
+            outlook_loading=True,
+            outlook_ready=False,
+            outlook_meetings=[],
+            selected_outlook_meeting=None,
+            _matching_scheduled_meeting=App._matching_scheduled_meeting,
+            meeting_combo=_FakeCombo(),
+            refresh_meetings_button=_FakeCombo(),
+            outlook_date_button=_FakeCombo(),
+            meeting_var=_FakeVariable(),
+        )
+
+        App._set_outlook_meetings(state, [meeting])
+
+        self.assertEqual(state.meeting_combo.configure_options["state"], "disabled")
+        self.assertEqual(state.refresh_meetings_button.configure_options["state"], "disabled")
+        self.assertEqual(state.outlook_date_button.configure_options["state"], "disabled")
+
+
 class CopilotPreferenceTests(unittest.TestCase):
     @patch("transcriptforge.app.github_token_for_account", return_value="selected-token")
     @patch("transcriptforge.app.CopilotSummaryClient")

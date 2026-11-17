@@ -7,22 +7,22 @@ metadata:
   classification_evidence:
     - "The repository contains a maintained Python application package, a CLI, requirements, Windows setup scripts, and unit tests."
     - "The repository also contains user documentation, an installation guide, a current-state report, a feasibility plan, and a project proposal."
-  version: "1.12.1"
+  version: "1.13.0"
   status: "current"
   created_date: "2026-09-25"
-  last_updated: "2026-11-12"
+  last_updated: "2026-11-17"
   target_root: 'D:\OneDrive\OneDrive - stryten.com\Code\Other\TOOLS\TranscriptForge'
-  context_file: "TRANSCRIPTFORGE_CONTEXT_v1.12.1.yaml"
+  context_file: "TRANSCRIPTFORGE_CONTEXT_v1.13.0.yaml"
   source_snapshot:
     type: "inventory_snapshot"
-    value: "Updated 2026-11-12 from the working tree at application version 0.32.1; fixes desktop GitHub Copilot summary-client construction while retaining selectable accounts and models, clearer blocked-network diagnostics, selectable ChatGPT summary providers, protected credentials, bounded excerpts, and non-blocking failure handling."
+    value: "Updated 2026-11-17 from the working tree at application version 0.33.0; adds pausable live playback recording, a persistent text and color recording-state indicator, and guarded action states while retaining selectable AI accounts and models."
   coverage_limits:
-    - "This snapshot documents the working tree at application version 0.32.1; verify claims against current source and tests after later changes."
+    - "This snapshot documents the working tree at application version 0.33.0; verify claims against current source and tests after later changes."
     - "GitHub Copilot availability depends on local SDK installation, Copilot CLI sign-in, plan allowance, network access, model rollout, and organization policy."
     - "ChatGPT summary availability depends on OpenAI Sign in with ChatGPT authorization, ChatGPT plan access, model rollout, network access, and the documented Responses API preview constraints."
     - "Five untracked PNGs under DOC/image/SPEAKER_RECOGNITION_FEASIBILITY_PLAN were not opened or content-reviewed."
     - "Git-ignored .tfconfig packages, local recordings, decoded audio, model files, speaker profiles, and live Outlook data were not inspected."
-    - "Live WASAPI capture and interactive Outlook behavior were not exercised; speaker-name focus and mouse selection were validated with a local Tk widget check."
+    - "Live WASAPI hardware capture and assistive-technology announcements were not exercised; pause, resume, stream draining, WAV output, focus preservation, and conflicting-control states were validated with automated test doubles."
 
 scope:
   purpose:
@@ -106,7 +106,8 @@ project_components:
     constraints:
       - "Capture records system playback only; it does not capture the local microphone."
       - "The user selects a local capture destination in Setup; it is stored separately from the scheduled-scan folder."
-      - "A fake recorder backend validates WAV writing and lifecycle behavior without accessing meeting audio."
+      - "Paused playback blocks are drained but not written, preventing buffered paused audio from appearing after resume."
+      - "Fake recorder backends validate pause, resume, stop, WAV writing, and lifecycle behavior without accessing meeting audio."
 
   - name: "Transcription controller and media pipeline"
     path: "transcriptforge/controller.py"
@@ -438,6 +439,7 @@ workflows:
       - "An optional Outlook meeting selected in the main window."
     steps:
       - "Start background WASAPI loopback capture and write a PCM WAV in the configured folder."
+      - "Optionally pause and resume capture; an amber text indicator states when audio is not being saved."
       - "Select Stop & transcribe when the meeting ends; TranscriptForge finalizes the WAV before proceeding."
       - "Carry the current meeting selection into the ordinary speaker-review and transcription flow."
     outputs:
@@ -673,6 +675,15 @@ constraints_and_known_issues:
       - "README.md"
 
 recent_changes_summary:
+  - date: "2026-11-17"
+    description: "Added pause and resume for live playback recording, an explicit text and color recording-state indicator, and centralized guards that disable conflicting actions throughout recording and transcription transitions."
+    affected_areas:
+      - "transcriptforge/recording.py"
+      - "transcriptforge/app.py"
+      - "tests/test_recording.py"
+      - "tests/test_app_meeting.py"
+      - "README.md"
+    evidence: "Automated tests cover paused-audio exclusion, in-flight transition blocks, stopping while paused, visible paused state, focus preservation, cancellation, and asynchronous Outlook control-state races for application version 0.33.0."
   - date: "2026-11-12"
     description: "Fixed the desktop GitHub Copilot summary-client factory so enabled meeting summaries use the selected account and model instead of being skipped by a missing provider argument."
     affected_areas:
