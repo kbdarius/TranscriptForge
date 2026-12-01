@@ -33,6 +33,7 @@ from .speaker_names import commit_speaker_name_value, similar_speaker_names, spe
 from .outlook_calendar import OutlookMeeting, meetings_on
 from .instance_guard import AppInstanceGuard
 from .version import __version__
+from .window_recovery import install_window_recovery, restore_existing_window
 
 NO_MEETING_SELECTION = "No meeting selected - use current workflow"
 
@@ -50,6 +51,7 @@ class App(tk.Tk):
         self.generate_copilot_summary = tk.BooleanVar(value=False); self.summary_project_context_var = tk.StringVar(value=DEFAULT_PROJECT_CONTEXT); self.summary_provider_var = tk.StringVar(value=GITHUB_COPILOT_PROVIDER); self.summary_github_account_var = tk.StringVar(value=""); self.copilot_model_var = tk.StringVar(value=MODEL_ID); self.copilot_model_display_var = tk.StringVar(value=MODEL_NAME); self.copilot_model_ids_by_label = {MODEL_NAME: MODEL_ID}; self.summary_model_ids = {GITHUB_COPILOT_PROVIDER: MODEL_ID, CHATGPT_PROVIDER: DEFAULT_MODEL_ID}; self.copilot_status_var = tk.StringVar(value="Connection not checked"); self.copilot_status_label = None; self.copilot_test_button = None; self.copilot_scan_button = None; self.copilot_model_combo = None; self.copilot_provider_combo = None; self.copilot_connect_button = None; self.copilot_account_combo = None; self.copilot_account_scan_button = None; self.copilot_account_display_var = tk.StringVar(value="Refresh accounts to choose a GitHub account"); self.copilot_account_ids_by_label = {}; self.github_accounts: list[GitHubAccountOption] = []; self.github_account_scan_token = 0; self.copilot_request_client = None; self.copilot_dialog = None; self.copilot_validation_token = 0; self.chatgpt_authenticator = ChatGPTAuthenticator()
         self.filename_templates = FilenameTemplateSettings(); self._job_controls = []; self._build(); self._load_preferences(); self.identify_speakers.set(self.identify_speakers.get() or identify_speakers); self.model_var.trace_add("write", lambda *_: self._update_model_button()); self._update_model_button(); self.after(100, self._poll); self.after(150, lambda: self._startup(initial_input, auto_start, prompt_recording_folder, recording_folder)); self.after(250, self._load_outlook_meetings)
         self.protocol("WM_DELETE_WINDOW", self._close_application)
+        install_window_recovery(self)
     def _window_title(self, label):
         return f"TranscriptForge v{__version__} - {label}"
     def _build(self):
@@ -2173,6 +2175,13 @@ def main():
                     )
                     if pending:
                         history.update(source, "retry")
+        if "--auto-start" not in arguments and "--prompt-recording-folder" not in arguments:
+            if not restore_existing_window() and os.name == "nt":
+                messagebox.showwarning(
+                    "TranscriptForge - Window unavailable",
+                    "TranscriptForge is already running, but Windows could not restore its window. "
+                    "It may be busy. Try opening it again shortly; the current job has not been restarted.",
+                )
         return
 
     def value_after(name):

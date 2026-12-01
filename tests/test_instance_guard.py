@@ -7,6 +7,28 @@ from transcriptforge import app, instance_guard
 
 
 class AppInstanceGuardTests(unittest.TestCase):
+    def test_manual_relaunch_restores_existing_window_without_new_app(self):
+        with (
+            patch.object(app.AppInstanceGuard, "try_acquire", return_value=None),
+            patch.object(app, "App") as gui,
+            patch.object(app, "restore_existing_window") as restore,
+            patch.object(app.sys, "argv", ["transcriptforge"]),
+        ):
+            app.main()
+        gui.assert_not_called()
+        restore.assert_called_once_with()
+
+    def test_background_folder_prompt_does_not_activate_existing_app(self):
+        with (
+            patch.object(app.AppInstanceGuard, "try_acquire", return_value=None),
+            patch.object(app, "App") as gui,
+            patch.object(app, "restore_existing_window") as restore,
+            patch.object(app.sys, "argv", ["transcriptforge", "--prompt-recording-folder"]),
+        ):
+            app.main()
+        gui.assert_not_called()
+        restore.assert_not_called()
+
     def test_acquires_and_closes_the_named_event(self):
         kernel32 = Mock()
         kernel32.CreateEventW.return_value = 123
@@ -89,6 +111,7 @@ class AppInstanceGuardTests(unittest.TestCase):
                 patch.object(app.AppInstanceGuard, "try_acquire", return_value=None),
                 patch.object(app, "App") as gui,
                 patch.object(app, "RecordingHistory", return_value=history),
+                patch.object(app, "restore_existing_window") as restore,
                 patch.object(
                     app.sys,
                     "argv",
@@ -99,6 +122,7 @@ class AppInstanceGuardTests(unittest.TestCase):
 
         gui.assert_not_called()
         history.update.assert_called_once_with(source, "retry")
+        restore.assert_not_called()
 
     def test_duplicate_scheduled_gui_does_not_requeue_completed_recording(self):
         with tempfile.TemporaryDirectory() as directory:

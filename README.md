@@ -2,7 +2,7 @@
 
 TranscriptForge is a local-first Windows desktop application for turning an audio or video file into a timestamped Markdown transcript. Audio is decoded locally with the FFmpeg executable supplied by `imageio-ffmpeg`, then passed to local Whisper as NumPy samples. Audio is never uploaded. Transcript text remains local unless an optional GitHub Copilot or ChatGPT summary is explicitly enabled.
 
-Current version: `0.33.0`.
+Current version: `0.33.1`.
 
 For a new Windows PC, run [Setup_TranscriptForge.bat](Setup_TranscriptForge.bat) once before launching the application. It opens a guided setup wizard that lists required and optional dependencies, installs packages in the background, continues after individual failures, and provides a copyable or saveable IT report with the Python executable and download hosts involved. See the [installation guide](DOC/INSTALLATION.md) for the complete dependency list, model setup, and restricted-PC troubleshooting. The [documentation index](DOC/README.md) links the project proposal, current speaker-recognition behavior, and feasibility plan. The optional local Outlook calendar selector requires Outlook Classic on that PC.
 
@@ -18,6 +18,8 @@ Install the dependencies in a CPU or GPU environment as appropriate:
 py -3 -m pip install -r requirements.txt
 py -3 -m transcriptforge
 ```
+
+If TranscriptForge is already running, opening [Run_TranscriptForge.bat](Run_TranscriptForge.bat) or running `py -3 -m transcriptforge` again restores the existing window instead of silently exiting. This does not restart an active recording or transcription. Windows recovery keeps an active dialog in front, preserves maximized windows, and moves misplaced windows into the nearest monitor's usable area. Startup, restore, and focus events also check Tk window placement. Deliberately minimizing the app remains supported; routine scheduled scans do not bring an existing window forward.
 
 The first use of a model requires a download. Models are cached under `%LOCALAPPDATA%\LocalAudioTranscriber\whisper-models`. The GUI's **Download model** action is explicit; transcription only uses an already cached model.
 
