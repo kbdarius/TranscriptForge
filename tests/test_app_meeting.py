@@ -73,6 +73,48 @@ class _FakeButton(_FakeDialog):
         self.focused = True
 
 
+class CloudSourcePromptTests(unittest.TestCase):
+    def _state(self):
+        state = SimpleNamespace(
+            _window_title=lambda suffix: f"TranscriptForge - {suffix}",
+            status_var=_FakeVariable(),
+            log_messages=[],
+        )
+        state._write_log = state.log_messages.append
+        return state
+
+    @patch("transcriptforge.app.source_requires_download", return_value=False)
+    def test_local_source_does_not_prompt(self, _requires_download):
+        state = self._state()
+
+        with patch("transcriptforge.app.messagebox.askretrycancel") as prompt:
+            result = App._confirm_cloud_source(state, Path("recording.mp4"))
+
+        self.assertTrue(result)
+        prompt.assert_not_called()
+
+    @patch("transcriptforge.app.source_requires_download", return_value=True)
+    def test_retry_marks_source_for_background_wait(self, _requires_download):
+        state = self._state()
+
+        with patch("transcriptforge.app.messagebox.askretrycancel", return_value=True):
+            result = App._confirm_cloud_source(state, Path("recording.mp4"))
+
+        self.assertTrue(result)
+        self.assertTrue(state._cloud_wait_requested)
+
+    @patch("transcriptforge.app.source_requires_download", return_value=True)
+    def test_cancel_leaves_source_ready_to_run_later(self, _requires_download):
+        state = self._state()
+
+        with patch("transcriptforge.app.messagebox.askretrycancel", return_value=False):
+            result = App._confirm_cloud_source(state, Path("recording.mp4"))
+
+        self.assertFalse(result)
+        self.assertFalse(state._cloud_wait_requested)
+        self.assertIn("Select Transcribe", state.status_var.get())
+
+
 class RecordingControlTests(unittest.TestCase):
     def _state(self):
         state = SimpleNamespace(

@@ -4,7 +4,7 @@ from pathlib import Path
 from .audio import read_wav
 from .chatgpt_provider import ChatGPTSummaryClient, DEFAULT_MODEL_ID
 from .copilot_summary import CopilotSummaryClient, DEFAULT_PROJECT_CONTEXT, MODEL_ID
-from .media import decode_to_wav, temporary_work_dir
+from .media import decode_to_wav, source_requires_download, temporary_work_dir, wait_for_local_media
 from .models_cache import cache_dir, load_model
 from .output import atomic_write, rename_media_to_match_output, render_markdown
 from .speakers import SpeakerProfileStore, analyze_speakers, apply_speaker_names, fill_unknown_speakers_from_neighbors, refine_unresolved_clusters, save_confirmed_profiles
@@ -73,6 +73,12 @@ class TranscriptionController:
     def _emit(self, kind, value=None): self.callback(kind, value)
     def _run(self, source, output, model_name, language, retain_wav, include_timestamps, identify_speakers, rename_source, overwrite_media, expected_speakers, max_speakers, meeting_selected, generate_summary, summary_project_context, meeting_title, summary_model_id, summary_provider):
         try:
+            if source_requires_download(source):
+                self._emit("log", "The recording is online-only. Waiting for OneDrive to download it; use Cancel to stop and try again later.")
+                wait_for_local_media(source, self.cancel_event, lambda value: self._emit("status", value))
+                self._emit("source_ready", source)
+                self._emit("status", "OneDrive download complete. Starting local transcription...")
+                self._emit("log", "OneDrive download complete. Continuing automatically.")
             with temporary_work_dir() as temp:
                 wav = decode_to_wav(source, Path(temp)); self._emit("status", "Decoded audio")
                 samples, rate = read_wav(wav)

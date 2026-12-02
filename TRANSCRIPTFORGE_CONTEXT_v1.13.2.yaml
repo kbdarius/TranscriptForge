@@ -7,17 +7,17 @@ metadata:
   classification_evidence:
     - "The repository contains a maintained Python application package, a CLI, requirements, Windows setup scripts, and unit tests."
     - "The repository also contains user documentation, an installation guide, a current-state report, a feasibility plan, and a project proposal."
-  version: "1.13.1"
+  version: "1.13.2"
   status: "current"
   created_date: "2026-09-25"
-  last_updated: "2026-12-01"
+  last_updated: "2026-12-02"
   target_root: 'D:\OneDrive\OneDrive - stryten.com\Code\Other\TOOLS\TranscriptForge'
-  context_file: "TRANSCRIPTFORGE_CONTEXT_v1.13.1.yaml"
+  context_file: "TRANSCRIPTFORGE_CONTEXT_v1.13.2.yaml"
   source_snapshot:
     type: "inventory_snapshot"
-    value: "Updated 2026-12-01 from the working tree at application version 0.33.1; adds Windows window recovery on manual relaunch, startup, mapping, and focus while retaining existing recording, transcription, and summary workflows."
+    value: "Updated 2026-12-02 from the working tree at application version 0.33.2; adds cancellable OneDrive placeholder hydration before media decoding while retaining existing recording, transcription, and summary workflows."
   coverage_limits:
-    - "This snapshot documents the working tree at application version 0.33.1; verify claims against current source and tests after later changes."
+    - "This snapshot documents the working tree at application version 0.33.2; verify claims against current source and tests after later changes."
     - "Window recovery is tested with native Windows/Tk windows and simulated unavailable monitor positions. The original intermittent taskbar failure and physical display unplugging were not reproduced."
     - "GitHub Copilot availability depends on local SDK installation, Copilot CLI sign-in, plan allowance, network access, model rollout, and organization policy."
     - "ChatGPT summary availability depends on OpenAI Sign in with ChatGPT authorization, ChatGPT plan access, model rollout, network access, and the documented Responses API preview constraints."
@@ -314,7 +314,7 @@ file_structure:
   key_paths:
     - path: "AGENTS.md"
       purpose: "Repository-specific versioning, test, documentation, and context-maintenance instructions."
-    - path: "TRANSCRIPTFORGE_CONTEXT_v1.13.1.yaml"
+    - path: "TRANSCRIPTFORGE_CONTEXT_v1.13.2.yaml"
       purpose: "Versioned project map, source routing, workflows, dependencies, and constraints."
     - path: "README.md"
       purpose: "Current user-facing overview, guided setup, usage, speaker workflow, CLI examples, and local-data behavior."
@@ -371,7 +371,7 @@ source_of_truth:
     - path: "DOC/SPEAKER_RECOGNITION_CURRENT_STATE.md"
       supports: "Speaker-recognition status and documented limitations, checked against source and tests."
   derived:
-    - path: "TRANSCRIPTFORGE_CONTEXT_v1.13.1.yaml"
+    - path: "TRANSCRIPTFORGE_CONTEXT_v1.13.2.yaml"
       derived_from:
         - "AGENTS.md"
         - "README.md"
@@ -412,6 +412,8 @@ workflows:
       - "Launch with Run_TranscriptForge.bat or py -3 -m transcriptforge."
       - "If already running, launch again to restore the existing main window and active dialog; this does not start another job."
       - "Select the media, output location, model, and optional speaker settings."
+      - "If Windows reports the source as an online-only OneDrive placeholder, choose Retry to wait for its download or Cancel to run the transcription later."
+      - "While waiting, monitor the persistent status and activity log or use Cancel waiting to stop; transcription continues automatically after the download completes."
       - "If speaker identification is enabled, review suggested and unresolved voices before Whisper transcription."
       - "Transcribe locally and save the rendered Markdown output."
     outputs:
@@ -680,6 +682,16 @@ constraints_and_known_issues:
       - "README.md"
 
 recent_changes_summary:
+  - date: "2026-12-02"
+    description: "Added OneDrive cloud-placeholder detection, an accessible Retry or Cancel preflight, cancellable background hydration, persistent waiting status, and automatic transcription continuation after download."
+    affected_areas:
+      - "transcriptforge/media.py"
+      - "transcriptforge/controller.py"
+      - "transcriptforge/app.py"
+      - "tests/test_media.py"
+      - "tests/test_app_meeting.py"
+      - "README.md"
+    evidence: "Automated tests cover Windows placeholder attributes, successful hydration, blocked-reader cancellation, actionable failures, native prompt choices, and status reporting for application version 0.33.2."
   - date: "2026-12-01"
     description: "Fixed silent manual duplicate launches and added Windows recovery for minimized or misplaced windows, with active-dialog preservation and no focus changes from routine scheduled scans."
     affected_areas:
@@ -871,7 +883,7 @@ ai_navigation:
     - step: 2
       action: "Use this context file to route the task to relevant sources."
       sources:
-        - "TRANSCRIPTFORGE_CONTEXT_v1.13.1.yaml"
+        - "TRANSCRIPTFORGE_CONTEXT_v1.13.2.yaml"
     - step: 3
       action: "Verify current behavior against implementation and relevant tests; consult user documentation for supported workflows."
       sources:
@@ -1001,7 +1013,7 @@ code_profile:
     - "Portable .tfconfig packages are ZIP archives containing selected preferences, templates, speaker profiles, and sample rejection decisions."
     - "Whisper model files are cached under %LOCALAPPDATA%\\LocalAudioTranscriber\\whisper-models by default."
   critical_logic:
-    - "transcriptforge/media.py:decode_to_wav converts supported inputs to temporary mono 16 kHz PCM."
+    - "transcriptforge/media.py detects and hydrates Windows cloud placeholders before decode_to_wav converts supported inputs to temporary mono 16 kHz PCM."
     - "transcriptforge/transcription.py:transcribe_samples runs local Whisper in windows and retries suspect ranges."
     - "transcriptforge/quality.py identifies weak or suspicious repeated output ranges."
     - "transcriptforge/speakers.py implements voice analysis, profile matching, clustering, review, and profile learning."

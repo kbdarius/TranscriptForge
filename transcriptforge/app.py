@@ -23,7 +23,7 @@ from .controller import CHATGPT_PROVIDER, GITHUB_COPILOT_PROVIDER, Transcription
 from .copilot_summary import CopilotSummaryClient, DEFAULT_PROJECT_CONTEXT, MODEL_ID, MODEL_NAME
 from .github_auth import GitHubAccountOption, github_token_for_account, list_github_accounts
 from .configuration import export_configuration, import_configuration
-from .media import SUPPORTED_EXTENSIONS
+from .media import SUPPORTED_EXTENSIONS, source_requires_download
 from .models_cache import MODEL_NAMES, cache_dir, download_model, model_available
 from .output import append_markdown_content, sanitize_output_filename
 from .recording import PlaybackAudioRecorder
@@ -1528,6 +1528,7 @@ class App(tk.Tk):
         self.filename_var.set(filename)
         source = Path(self.input_var.get()); output = Path(self.folder_var.get()) / filename
         if not source.is_file() or source.suffix.lower() not in SUPPORTED_EXTENSIONS: return messagebox.showerror(self._window_title("Invalid input"), "Choose an existing supported audio or video file.")
+        if not self._confirm_cloud_source(source): return
         if output.resolve() == source.resolve(): return messagebox.showerror(self._window_title("Invalid output"), "The output must not overwrite the input.")
         if output.exists() and not messagebox.askyesno(self._window_title("Overwrite?"), f"Replace {output.name}?"): return
         if not model_available(self.model_var.get()): return messagebox.showerror(self._window_title("Model unavailable"), "Download the selected model before transcribing.")
@@ -1541,7 +1542,29 @@ class App(tk.Tk):
         identify_speakers = self.identify_speakers.get() or meeting is not None or max_speakers is not None
         if identify_speakers and not self.identify_speakers.get():
             self._write_log("Speaker identification is enabled for this recording because a meeting or speaker limit was selected.")
-        self.active_source = source; self.active_output = output; self.active_meeting = meeting; self._recent_speaker_names = []; self.controller = TranscriptionController(lambda k, v: self.events.put((k, v)), self._summary_client); self._set_job_fields_enabled(False); self.transcribe_button.configure(state="disabled"); self.new_button.configure(state="disabled"); self.append_button.configure(state="disabled"); self.cancel_button.configure(state="normal"); self.progress["value"] = 0; self._write_log("Starting local transcription..."); self.controller.start(source, output, self.model_var.get(), self.language_var.get(), self.retain.get(), self.include_timestamps.get(), identify_speakers, self.rename_source.get(), self.rename_overwrite, expected_speakers, max_speakers, meeting is not None, self.generate_copilot_summary.get(), self.summary_project_context_var.get(), meeting.subject if meeting is not None else "", self.copilot_model_var.get(), self.summary_provider_var.get())
+        self.active_source = source; self.active_output = output; self.active_meeting = meeting; self._recent_speaker_names = []; self.controller = TranscriptionController(lambda k, v: self.events.put((k, v)), self._summary_client); self._set_job_fields_enabled(False); self.transcribe_button.configure(state="disabled"); self.new_button.configure(state="disabled"); self.append_button.configure(state="disabled"); self.cancel_button.configure(state="normal", text="Cancel waiting" if self._cloud_wait_requested else "Cancel"); self.progress["value"] = 0; self._write_log("Starting local transcription...")
+        if self._cloud_wait_requested:
+            self.cancel_button.focus_set()
+        self.controller.start(source, output, self.model_var.get(), self.language_var.get(), self.retain.get(), self.include_timestamps.get(), identify_speakers, self.rename_source.get(), self.rename_overwrite, expected_speakers, max_speakers, meeting is not None, self.generate_copilot_summary.get(), self.summary_project_context_var.get(), meeting.subject if meeting is not None else "", self.copilot_model_var.get(), self.summary_provider_var.get())
+
+    def _confirm_cloud_source(self, source: Path) -> bool:
+        self._cloud_wait_requested = False
+        if not source_requires_download(source):
+            return True
+        keep_trying = messagebox.askretrycancel(
+            self._window_title("Recording is stored online"),
+            "This recording is stored online in OneDrive and must be downloaded before transcription.\n\n"
+            "Choose Retry to let TranscriptForge keep waiting and continue automatically when the download finishes.\n\n"
+            "Choose Cancel to stop now and run the transcription again in a few minutes.",
+            parent=self,
+        )
+        if keep_trying:
+            self._cloud_wait_requested = True
+            return True
+        message = "OneDrive download deferred. Select Transcribe when you are ready to try again."
+        self.status_var.set(message)
+        self._write_log(message)
+        return False
 
     @staticmethod
     def _outlook_speaker_names(meeting):
@@ -2014,6 +2037,7 @@ class App(tk.Tk):
                 if kind == "progress": self.progress["value"] = value * 100
                 elif kind == "status": self.status_var.set(value)
                 elif kind == "log": self._write_log(str(value))
+                elif kind == "source_ready": self.cancel_button.configure(text="Cancel")
                 elif kind == "model_ready": self._update_model_button()
                 elif kind == "model_error":
                     self._write_log(f"Model download failed: {value}")
@@ -2071,6 +2095,8 @@ class App(tk.Tk):
         self.new_button.configure(state="normal")
         self.append_button.configure(state="disabled")
         self.cancel_button.configure(text="Cancel", command=self._cancel, state="disabled")
+        if self.input_var.get():
+            self.transcribe_button.focus_set()
         self._update_model_button()
     def _complete(self):
         self.awaiting_transcription = False
