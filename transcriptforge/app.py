@@ -24,6 +24,7 @@ from .copilot_summary import CopilotSummaryClient, DEFAULT_PROJECT_CONTEXT, MODE
 from .github_auth import GitHubAccountOption, github_token_for_account, list_github_accounts
 from .configuration import export_configuration, import_configuration
 from .media import SUPPORTED_EXTENSIONS, source_requires_download
+from .meeting_log import configure_meeting_log, is_managed_meeting_log, meeting_log_location
 from .models_cache import MODEL_NAMES, cache_dir, download_model, model_available
 from .output import append_markdown_content, sanitize_output_filename
 from .recording import PlaybackAudioRecorder
@@ -432,12 +433,19 @@ class App(tk.Tk):
         ttk.Label(frame, text="These settings apply to the next transcription.", wraplength=420).pack(anchor="w", pady=(0, 8))
         ttk.Label(frame, text="Language").pack(anchor="w"); language_entry = ttk.Entry(frame, textvariable=self.language_var, width=12); language_entry.pack(anchor="w", pady=(2, 8))
         ttk.Label(frame, text="Expected speakers (optional, comma-separated)").pack(anchor="w"); ttk.Entry(frame, textvariable=self.expected_speakers_var, width=42).pack(anchor="w", pady=(2, 8))
+        feature_buttons = ttk.Frame(frame)
+        feature_buttons.pack(fill="x", pady=(2, 8))
         copilot_settings_button = ttk.Button(
-            frame,
+            feature_buttons,
             text="Configure AI summary...",
             command=lambda: self._open_copilot_summary_settings(dialog, copilot_settings_button),
         )
-        copilot_settings_button.pack(anchor="w", pady=(2, 8))
+        copilot_settings_button.pack(side="left")
+        meeting_log_button = ttk.Button(
+            feature_buttons, text="Configure meeting log...",
+            command=lambda: self._open_meeting_log_settings(dialog, meeting_log_button),
+        )
+        meeting_log_button.pack(side="left", padx=(6, 0))
         live_recording = ttk.LabelFrame(frame, text="Live system audio recording", padding=8)
         live_recording.pack(fill="x", pady=(4, 8))
         ttk.Label(
@@ -502,6 +510,74 @@ class App(tk.Tk):
         dialog.protocol("WM_DELETE_WINDOW", close_setup)
         dialog.bind("<Escape>", lambda _event: close_setup())
         dialog.after_idle(language_entry.focus_set)
+
+    def _open_meeting_log_settings(self, parent, return_focus):
+        dialog = tk.Toplevel(parent)
+        dialog.title(self._window_title("Meeting log"))
+        dialog.transient(parent)
+        dialog.grab_set()
+
+        def close():
+            dialog.destroy()
+            parent.grab_set()
+            return_focus.focus_set()
+
+        meeting_log = ttk.Frame(dialog, padding=12)
+        meeting_log.pack(fill="both", expand=True)
+        ttk.Label(meeting_log, text="Adds transcript links after saving. The Management review still verifies the meeting details.", wraplength=400).pack(anchor="w", pady=(0, 6))
+        log_path = tk.StringVar(master=dialog)
+
+        def refresh_log_location():
+            try:
+                current = meeting_log_location()
+                log_path.set(f"Meeting log location: {current}" if current else "Meeting log location: Not configured")
+            except (OSError, ValueError, TypeError) as exc:
+                log_path.set(f"Could not read location: {exc}")
+
+        def choose_meeting_log():
+            try:
+                current = meeting_log_location()
+                selected = filedialog.asksaveasfilename(
+                    parent=dialog,
+                    title=self._window_title("Move meeting log" if current else "Select or create meeting log"),
+                    initialdir=str(current.parent) if current else None,
+                    initialfile=current.name if current else "MEETING_LOG.md",
+                    defaultextension=".md",
+                    filetypes=[("Markdown", "*.md")],
+                    confirmoverwrite=False,
+                )
+                if not selected:
+                    return
+                destination = Path(selected).resolve()
+                if current and destination != current:
+                    warning = (
+                        "\n\nThe Management review and Morning Summary still expect the old path. "
+                        "Their paths are not changed by TranscriptForge."
+                        if is_managed_meeting_log(current) else ""
+                    )
+                    if not messagebox.askyesno(
+                        self._window_title("Move meeting log?"),
+                        f"Move the existing log and update its links?\n\nFrom: {current}\nTo: {destination}{warning}",
+                        parent=dialog,
+                        default="no",
+                    ):
+                        return
+                result = configure_meeting_log(destination)
+                refresh_log_location()
+                messagebox.showinfo(self._window_title("Meeting log"), result, parent=dialog)
+            except (OSError, ValueError, TypeError) as exc:
+                messagebox.showerror(self._window_title("Could not change meeting log"), str(exc), parent=dialog)
+            finally:
+                choose_log_button.focus_set()
+
+        refresh_log_location()
+        ttk.Label(meeting_log, textvariable=log_path, wraplength=400, takefocus=True).pack(anchor="w")
+        choose_log_button = ttk.Button(meeting_log, text="Choose meeting log location...", command=choose_meeting_log)
+        choose_log_button.pack(anchor="w", pady=(5, 0))
+        ttk.Button(meeting_log, text="Close", command=close).pack(anchor="e", pady=(8, 0))
+        dialog.protocol("WM_DELETE_WINDOW", close)
+        dialog.bind("<Escape>", lambda _event: close())
+        dialog.after_idle(choose_log_button.focus_set)
 
     def _open_copilot_summary_settings(self, parent, return_focus):
         existing = self.copilot_dialog

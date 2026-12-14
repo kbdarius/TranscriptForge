@@ -15,6 +15,7 @@ from .chatgpt_provider import ChatGPTSummaryClient, DEFAULT_MODEL_ID
 from .configuration import export_configuration, import_configuration
 from .copilot_summary import CopilotSummaryClient, DEFAULT_PROJECT_CONTEXT, MODEL_ID
 from .media import SUPPORTED_EXTENSIONS, decode_to_wav, temporary_work_dir
+from .meeting_log import configure_meeting_log, index_saved_meeting, meeting_log_status, protect_meeting_log
 from .models_cache import MODEL_NAMES, cache_dir, download_model, load_model, model_available
 from .output import atomic_write, render_markdown
 from .settings import FilenameTemplateSettings, OutputLocationHistory, PreferencesSettings, settings_dir
@@ -148,7 +149,11 @@ def _transcribe(args) -> int:
                     _emit(args.json_events, "log", message=f"{provider_name} summary used model '{actual_model}'.")
                 except Exception as exc:
                     _emit(args.json_events, "log", message=f"Warning: GitHub Copilot summary was skipped: {exc}")
+            protect_meeting_log(output)
             atomic_write(output, render_markdown(source, args.model, args.language, len(samples) / rate, segments, stats, cache_dir(), not args.no_timestamps, summary))
+            log_status = meeting_log_status(output)
+            if log_status:
+                _emit(args.json_events, "log", message=log_status)
         OutputLocationHistory().remember(output.parent)
         if review_dir.exists():
             shutil.rmtree(review_dir)
@@ -237,6 +242,13 @@ def build_parser() -> argparse.ArgumentParser:
     config_export.add_argument("path")
     config_import = configuration_sub.add_parser("import", help="Import a portable configuration and merge its learning data")
     config_import.add_argument("path")
+    meeting_log = subparsers.add_parser("meeting-log", help="Configure or retry the local meeting log")
+    log_actions = meeting_log.add_subparsers(dest="log_action", required=True)
+    log_configure = log_actions.add_parser("configure", help="Select/create a log or move the current log")
+    log_configure.add_argument("path", type=Path)
+    log_configure.add_argument("--include", type=Path, action="append", help="Limit auto-logging to this output folder; repeat as needed")
+    log_add = log_actions.add_parser("add", help="Retry indexing a saved transcript")
+    log_add.add_argument("path", type=Path)
     models = subparsers.add_parser("models", help="Inspect or download Whisper models"); models_sub = models.add_subparsers(dest="models_action", required=True); models_sub.add_parser("list"); download = models_sub.add_parser("download"); download.add_argument("name", choices=MODEL_NAMES)
     profiles = subparsers.add_parser("profiles", help="Inspect or manage local speaker profiles"); profiles_sub = profiles.add_subparsers(dest="profiles_action", required=True); profiles_sub.add_parser("list"); profiles_sub.add_parser("path"); remove = profiles_sub.add_parser("remove"); remove.add_argument("name"); quarantine = profiles_sub.add_parser("quarantine-source", help="Keep embeddings archived but exclude one recording from active matching"); quarantine.add_argument("source"); quarantine.add_argument("--name", dest="names", action="append", default=[], help="Limit quarantine to this speaker; repeat as needed"); quarantine.add_argument("--reason", default="source quarantined after review")
     return parser
@@ -249,6 +261,13 @@ def main(argv=None) -> int:
         if args.command == "diagnose": return _diagnose(args)
         if args.command == "config": return _configuration(args)
         if args.command == "models": return _models(args)
+        if args.command == "meeting-log":
+            if args.log_action == "configure":
+                message = configure_meeting_log(args.path, args.include)
+            else:
+                message = index_saved_meeting(args.path) or "No configured meeting log applies to this transcript."
+            _emit(args.json_events, "completed", message=message)
+            return 0
         return _profiles(args)
     except Exception as exc:
         _emit(args.json_events, "error", message=str(exc)); return 1

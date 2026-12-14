@@ -5,6 +5,7 @@ from .audio import read_wav
 from .chatgpt_provider import ChatGPTSummaryClient, DEFAULT_MODEL_ID
 from .copilot_summary import CopilotSummaryClient, DEFAULT_PROJECT_CONTEXT, MODEL_ID
 from .media import decode_to_wav, source_requires_download, temporary_work_dir, wait_for_local_media
+from .meeting_log import meeting_log_status, protect_meeting_log
 from .models_cache import cache_dir, load_model
 from .output import atomic_write, rename_media_to_match_output, render_markdown
 from .speakers import SpeakerProfileStore, analyze_speakers, apply_speaker_names, fill_unknown_speakers_from_neighbors, refine_unresolved_clusters, save_confirmed_profiles
@@ -174,6 +175,7 @@ class TranscriptionController:
                     summary = self._generate_summary(segments, summary_project_context, meeting_title, summary_model_id, summary_provider)
                     if self.cancel_event.is_set():
                         raise InterruptedError("Transcription cancelled")
+                protect_meeting_log(output)
                 markdown_source = source
                 if rename_source:
                     try:
@@ -182,6 +184,9 @@ class TranscriptionController:
                     except Exception as exc:
                         self._emit("log", f"Warning: source media could not be renamed before writing transcript: {exc}")
                 atomic_write(output, render_markdown(markdown_source, model_name, language, len(samples) / rate, segments, stats, cache_dir(), include_timestamps, summary))
+                log_status = meeting_log_status(output)
+                if log_status:
+                    self._emit("log", log_status)
                 if retain_wav: retained = output.with_suffix(".decoded.wav"); retained.write_bytes(wav.read_bytes()); self._emit("log", f"Retained intermediate WAV: {retained}")
             self._emit("done", output)
         except InterruptedError as exc: self._emit("cancelled", str(exc))
