@@ -830,7 +830,7 @@ def analyze_speakers(
     return SpeakerAnalysis(output, sorted(interval_labels), max_speakers)
 
 
-def save_confirmed_profiles(analysis: SpeakerAnalysis, names: dict[str, str], store: SpeakerProfileStore | None = None, metadata: dict | None = None, learn: dict[str, bool] | None = None) -> SpeakerProfileStore:
+def save_confirmed_profiles(analysis: SpeakerAnalysis, names: dict[str, str], store: SpeakerProfileStore | None = None, metadata: dict | None = None, learn: dict[str, bool] | None = None, *, persist: bool = True) -> SpeakerProfileStore:
     store = store or SpeakerProfileStore()
     for cluster in analysis.clusters:
         name = " ".join(names.get(cluster.identifier, "").strip().split())
@@ -855,11 +855,12 @@ def save_confirmed_profiles(analysis: SpeakerAnalysis, names: dict[str, str], st
                 store.add_confirmed_embedding(name, embedding, metadata=details)
     if names:
         store.rebuild_active_indices()
-        store.save()
+        if persist:
+            store.save()
     return store
 
 
-def refine_unresolved_clusters(analysis: SpeakerAnalysis, names: dict[str, str], store: SpeakerProfileStore | None = None, expected_speakers: list[str] | None = None) -> tuple[dict[str, str], list[SpeakerCluster], SpeakerProfileStore]:
+def refine_unresolved_clusters(analysis: SpeakerAnalysis, names: dict[str, str], store: SpeakerProfileStore | None = None, expected_speakers: list[str] | None = None, *, preserve_hints: bool = False) -> tuple[dict[str, str], list[SpeakerCluster], SpeakerProfileStore]:
     """Use confirmed profiles to resolve obvious blanks and return only uncertain clusters."""
     store = store or SpeakerProfileStore()
     final_names = dict(names)
@@ -872,11 +873,13 @@ def refine_unresolved_clusters(analysis: SpeakerAnalysis, names: dict[str, str],
         if not cluster.samples or not cluster.embedding:
             continue
         suggested, score, margin = store.best_match_with_margin(cluster.embedding, threshold=0.0, allowed_names=expected_speakers, minimum_margin=PROFILE_MATCH_MARGIN)
-        cluster.suggestion_score = score
+        if not preserve_hints:
+            cluster.suggestion_score = score
         if suggested and score is not None and score >= PROFILE_MATCH_THRESHOLD and (margin is None or margin >= PROFILE_MATCH_MARGIN):
             final_names[cluster.identifier] = suggested
         else:
-            cluster.suggested_name = None
+            if not preserve_hints:
+                cluster.suggested_name = None
             unresolved.append(cluster)
     return final_names, unresolved, store
 

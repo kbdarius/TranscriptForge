@@ -1889,6 +1889,7 @@ class App(tk.Tk):
         dialog.transient(self)
         dialog.grab_set()
         dialog.protocol("WM_DELETE_WINDOW", self._cancel_speaker_review)
+        dialog.bind("<Escape>", lambda _event: self._cancel_speaker_review())
 
         frame = ttk.Frame(dialog, padding=12)
         frame.pack(fill="both", expand=True)
@@ -1929,7 +1930,7 @@ class App(tk.Tk):
         review_controls.pack(fill="x", pady=(0, 8))
         refresh_matches_button = ttk.Button(
             review_controls,
-            text="Refresh matches",
+            text="Refresh name suggestions",
             state="disabled",
             command=refresh_active_name_matches,
         )
@@ -1959,7 +1960,7 @@ class App(tk.Tk):
             suggestion = cluster.suggested_name or ""
             hint = f"  (suggested {suggestion}, {cluster.suggestion_score:.0%})" if suggestion and cluster.suggestion_score is not None else ""
             ttk.Label(row, text=hint).pack(side="left", padx=4)
-            variable = tk.StringVar(value=suggestion)
+            variable = tk.StringVar()
             name_vars[cluster.identifier] = variable
             combo = ttk.Combobox(row, textvariable=variable, values=choices, width=24, state="normal")
             combo.pack(side="right", fill="x", expand=True)
@@ -2006,16 +2007,37 @@ class App(tk.Tk):
 
         buttons = ttk.Frame(frame)
         buttons.pack(fill="x", pady=(12, 0))
-        ttk.Button(buttons, text="Cancel", command=self._cancel_speaker_review).pack(side="right", padx=5)
-        ttk.Button(
+        buttons.columnconfigure(0, weight=1)
+        recheck_button = ttk.Button(
             buttons,
-            text="Continue",
+            text="Recheck unnamed speakers",
+            command=lambda: self._finish_speaker_review(name_vars, learn_vars, recheck=True),
+        )
+        recheck_button.grid(row=0, column=1, padx=5)
+        finish_button = ttk.Button(
+            buttons,
+            text="Finish speaker review",
             command=lambda: self._finish_speaker_review(name_vars, learn_vars),
-        ).pack(side="right")
-    def _finish_speaker_review(self, name_vars, learn_vars):
+        )
+        finish_button.grid(row=0, column=2, padx=5)
+        ttk.Button(buttons, text="Cancel", command=self._cancel_speaker_review).grid(row=0, column=3)
+
+        def update_recheck(*_args):
+            names = [variable.get().strip().casefold() for variable in name_vars.values()]
+            has_example = any(name not in {"", "unknown", "none", "speaker"} for name in names)
+            recheck_button.configure(state="normal" if has_example and "" in names else "disabled")
+
+        for variable in name_vars.values():
+            variable.trace_add("write", update_recheck)
+        update_recheck()
+        (name_combos[0] if name_combos else finish_button).focus_set()
+
+    def _finish_speaker_review(self, name_vars, learn_vars, *, recheck=False):
         names = {identifier: variable.get() for identifier, variable in name_vars.items()}; learning = {identifier: variable.get() for identifier, variable in learn_vars.items()}; dialog = self.speaker_review; self.speaker_review = None
         if dialog: dialog.grab_release(); dialog.destroy()
-        if self.controller: self.controller.set_speaker_names(names, learning)
+        if self.cancel_button.instate(["!disabled"]):
+            self.cancel_button.focus_set()
+        if self.controller: self.controller.set_speaker_names(names, learning, recheck=recheck)
     def _cancel_speaker_review(self):
         dialog = self.speaker_review; self.speaker_review = None
         if dialog: dialog.grab_release(); dialog.destroy()

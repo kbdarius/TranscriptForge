@@ -36,7 +36,11 @@ class TranscriptionController:
     def cancel(self):
         self.cancel_event.set(); self.review_event.set(); self.transcription_ready_event.set()
         if self.summary_client is not None: self.summary_client.cancel()
-    def set_speaker_names(self, names: dict[str, str], learning: dict[str, bool] | None = None): self.speaker_names = dict(names); self.speaker_learning = dict(learning or {}); self.review_event.set()
+    def set_speaker_names(self, names: dict[str, str], learning: dict[str, bool] | None = None, *, recheck: bool = False):
+        self.speaker_names = dict(names)
+        self.speaker_learning = dict(learning or {})
+        self.recheck_speakers = recheck
+        self.review_event.set()
     def set_output(self, output: Path, rename_source=True, overwrite_media=False): self.pending_output = output; self.pending_rename_source = rename_source; self.pending_overwrite_media = overwrite_media
     def continue_transcription(self): self.transcription_ready_event.set()
     def _generate_summary(self, segments, project_context, meeting_title, model_id=MODEL_ID, provider=GITHUB_COPILOT_PROVIDER):
@@ -71,6 +75,61 @@ class TranscriptionController:
     def start(self, source: Path, output: Path, model_name: str, language="en", retain_wav=False, include_timestamps=True, identify_speakers=False, rename_source=True, overwrite_media=False, expected_speakers=None, max_speakers=None, meeting_selected=False, generate_summary=False, summary_project_context=DEFAULT_PROJECT_CONTEXT, meeting_title="", summary_model_id=MODEL_ID, summary_provider=GITHUB_COPILOT_PROVIDER):
         self.cancel_event.clear(); self.review_event.clear(); self.transcription_ready_event.clear(); self.pending_output = output; self.pending_rename_source = rename_source; self.pending_overwrite_media = overwrite_media; self.speaker_names = {}; self.speaker_learning = {}; self.thread = threading.Thread(target=self._run, args=(source, output, model_name, language, retain_wav, include_timestamps, identify_speakers, rename_source, overwrite_media, expected_speakers, max_speakers, meeting_selected, generate_summary, summary_project_context, meeting_title, summary_model_id, summary_provider), daemon=True); self.thread.start()
     def _emit(self, kind, value=None): self.callback(kind, value)
+
+    def _review_speakers(self, analysis, wav, source, expected_speakers, meeting_selected):
+        profile_store = SpeakerProfileStore()
+        review_names = expected_speakers if meeting_selected else None
+        confirmed = {}
+        learning = {}
+        clusters = analysis.clusters
+        matches = {}
+        instructions = (
+            "Name a few voices you recognize and leave the other rows blank. "
+            "Choose Recheck unnamed speakers to match them using your examples. "
+            "Finish speaker review leaves blanks as Unknown. Uncheck Learn to use a name only for this meeting."
+        )
+        while clusters:
+            self.review_event.clear()
+            if self.cancel_event.is_set():
+                raise InterruptedError("Speaker review cancelled")
+            self._emit("speaker_review", {
+                "wav_path": str(wav),
+                "analysis": analysis,
+                "clusters": clusters,
+                "existing_names": _review_speaker_names(profile_store, review_names, confirmed.values()),
+                "title": "Identify remaining speakers" if confirmed else "Identify speakers",
+                "instructions": instructions,
+            })
+            self.review_event.wait()
+            if self.cancel_event.is_set():
+                raise InterruptedError("Speaker review cancelled")
+            for cluster in clusters:
+                identifier = cluster.identifier
+                name = self.speaker_names.get(identifier, "")
+                if name.strip():
+                    confirmed[identifier] = profile_store.canonical_name(name)
+                    learning[identifier] = self.speaker_learning.get(identifier, True)
+            if not self.recheck_speakers:
+                break
+
+            self._emit("status", "Rechecking unnamed speakers")
+            # Use only confirmed clips from this meeting. Learn controls future
+            # recognition, not whether a clip can help with this recording.
+            meeting_profiles = SpeakerProfileStore(wav.parent / "meeting-speaker-profiles.json")
+            save_confirmed_profiles(analysis, confirmed, meeting_profiles, persist=False)
+            resolved, clusters, _ = refine_unresolved_clusters(
+                analysis, confirmed, meeting_profiles, preserve_hints=True
+            )
+            matches = {identifier: name for identifier, name in resolved.items() if identifier not in confirmed}
+            result = f"Matched {len(matches)} additional voice groups. {len(clusters)} still need review."
+            self._emit("log", result)
+            instructions = result + " Name more voices to recheck again, or finish and leave blanks as Unknown."
+
+        if self.cancel_event.is_set():
+            raise InterruptedError("Speaker review cancelled")
+        save_confirmed_profiles(analysis, confirmed, profile_store, {"source": str(source.resolve())}, learning)
+        return {**matches, **confirmed}
+
     def _run(self, source, output, model_name, language, retain_wav, include_timestamps, identify_speakers, rename_source, overwrite_media, expected_speakers, max_speakers, meeting_selected, generate_summary, summary_project_context, meeting_title, summary_model_id, summary_provider):
         try:
             if source_requires_download(source):
@@ -87,48 +146,7 @@ class TranscriptionController:
                     self._emit("status", "Analyzing local speaker voices")
                     analysis = analyze_speakers(samples, rate, self.cancel_event, lambda x: self._emit("log", x), lambda x: self._emit("progress", x * .2), expected_speakers, source, max_speakers)
                     if analysis.clusters:
-                        profile_store = SpeakerProfileStore()
-                        review_names = expected_speakers if meeting_selected else None
-                        self.review_event.clear()
-                        self._emit("speaker_review", {"wav_path": str(wav), "analysis": analysis, "clusters": analysis.clusters, "existing_names": _review_speaker_names(profile_store, review_names), "title": "Identify speakers - first pass", "instructions": "Confirm the obvious voices. Blank entries will be rechecked against the confirmed profiles before transcription starts."})
-                        while not self.review_event.wait(.2):
-                            if self.cancel_event.is_set():
-                                raise InterruptedError("Speaker review cancelled")
-                        if self.cancel_event.is_set():
-                            raise InterruptedError("Speaker review cancelled")
-                        first_pass_names = {
-                            identifier: profile_store.canonical_name(name) if name.strip() else ""
-                            for identifier, name in self.speaker_names.items()
-                        }
-                        first_pass_learning = dict(self.speaker_learning)
-                        profile_store = save_confirmed_profiles(analysis, first_pass_names, profile_store, {"source": str(source.resolve())}, first_pass_learning)
-                        refinement_names = None if expected_speakers is None else list(expected_speakers)
-                        if refinement_names is not None:
-                            refinement_names.extend(
-                                name for name in first_pass_names.values()
-                                if name.strip() and name.casefold() not in {"unknown", "none", "speaker"}
-                            )
-                        final_names, unresolved, profile_store = refine_unresolved_clusters(analysis, first_pass_names, profile_store, refinement_names)
-                        confirmed_ids = {identifier for identifier, value in first_pass_names.items() if value.strip()}
-                        auto_count = sum(1 for identifier, value in final_names.items() if identifier not in confirmed_ids and value.strip())
-                        if auto_count:
-                            self._emit("log", f"Automatically matched {auto_count} additional speaker cluster(s) from confirmed profiles.")
-                        if unresolved:
-                            self.review_event.clear()
-                            self._emit("speaker_review", {"wav_path": str(wav), "analysis": analysis, "clusters": unresolved, "existing_names": _review_speaker_names(profile_store, review_names, first_pass_names.values()), "title": "Identify remaining speakers", "instructions": "These are the remaining uncertain voices. Select an invitee, type a guest name, or choose Unknown."})
-                            while not self.review_event.wait(.2):
-                                if self.cancel_event.is_set():
-                                    raise InterruptedError("Speaker review cancelled")
-                            if self.cancel_event.is_set():
-                                raise InterruptedError("Speaker review cancelled")
-                            second_pass_names = {
-                                identifier: profile_store.canonical_name(name) if name.strip() else ""
-                                for identifier, name in self.speaker_names.items()
-                            }
-                            second_pass_learning = dict(self.speaker_learning)
-                            final_names.update(second_pass_names)
-                            save_confirmed_profiles(analysis, second_pass_names, profile_store, {"source": str(source.resolve())}, second_pass_learning)
-                        self.speaker_names = final_names
+                        self.speaker_names = self._review_speakers(analysis, wav, source, expected_speakers, meeting_selected)
                         self._emit("ready", "Speaker review complete. Confirm the output filename and folder, then start transcription.")
                         while not self.transcription_ready_event.wait(.2):
                             if self.cancel_event.is_set():
