@@ -69,6 +69,7 @@ class PlaybackAudioRecorderTests(unittest.TestCase):
                 self.assertTrue(capture.read_started[0].wait(timeout=2))
                 capture.release_read[0].set()
                 self.assertTrue(capture.read_started[1].wait(timeout=2))
+                self.assertAlmostEqual(recorder.recorded_seconds, 2048 / recorder.sample_rate)
                 recorder.stop()
                 capture.release_read[1].set()
                 self.assertTrue(finished.wait(timeout=2))
@@ -130,6 +131,7 @@ class PlaybackAudioRecorderTests(unittest.TestCase):
             self.assertFalse(recorder.resume())
             with wave.open(str(output_path), "rb") as recording:
                 self.assertEqual(recording.getnframes(), 4096)
+                self.assertAlmostEqual(recorder.recorded_seconds, recording.getnframes() / recording.getframerate())
 
     def test_stop_finishes_while_recording_is_paused(self):
         with TemporaryDirectory() as directory:

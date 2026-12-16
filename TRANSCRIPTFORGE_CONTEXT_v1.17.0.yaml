@@ -7,17 +7,18 @@ metadata:
   classification_evidence:
     - "The repository contains a maintained Python application package, a CLI, requirements, Windows setup scripts, and unit tests."
     - "The repository also contains user documentation, an installation guide, a current-state report, a feasibility plan, and a project proposal."
-  version: "1.16.0"
+  version: "1.17.0"
   status: "current"
   created_date: "2026-09-25"
   last_updated: "2026-12-16"
   target_root: 'D:\OneDrive\OneDrive - stryten.com\Code\Other\TOOLS\TranscriptForge'
-  context_file: "TRANSCRIPTFORGE_CONTEXT_v1.16.0.yaml"
+  context_file: "TRANSCRIPTFORGE_CONTEXT_v1.17.0.yaml"
   source_snapshot:
     type: "inventory_snapshot"
-    value: "Updated 2026-12-16 from the working tree at application version 0.35.1; adds manual closest-profile hints for unresolved speaker review while preserving confidence gates and confirmed assignments."
+    value: "Updated 2026-12-16 from the working tree at application version 0.36.0; adds selected-display still capture during live recording and timestamped image embeds in the final Markdown transcript."
   coverage_limits:
-    - "This snapshot documents the working tree at application version 0.35.1; verify claims against current source and tests after later changes."
+    - "This snapshot documents the working tree at application version 0.36.0; verify claims against current source and tests after later changes."
+    - "Live screenshot capture records the saved-audio timeline, excluding paused intervals. Windows multi-display selection and display switching were not exercised during this source and unit-test update."
     - "Window recovery is tested with native Windows/Tk windows and simulated unavailable monitor positions. The original intermittent taskbar failure and physical display unplugging were not reproduced."
     - "GitHub Copilot availability depends on local SDK installation, Copilot CLI sign-in, plan allowance, network access, model rollout, and organization policy."
     - "ChatGPT summary availability depends on OpenAI Sign in with ChatGPT authorization, ChatGPT plan access, model rollout, network access, and the documented Responses API preview constraints."
@@ -105,11 +106,34 @@ project_components:
       - "SoundCard"
       - "Windows WASAPI loopback"
       - "NumPy"
+      - "mss and Pillow for optional selected-display PNG capture"
     constraints:
       - "Capture records system playback only; it does not capture the local microphone."
       - "The user selects a local capture destination in Setup; it is stored separately from the scheduled-scan folder."
       - "Paused playback blocks are drained but not written, preventing buffered paused audio from appearing after resume."
       - "Fake recorder backends validate pause, resume, stop, WAV writing, and lifecycle behavior without accessing meeting audio."
+
+  - name: "Meeting screenshot capture"
+    path: "transcriptforge/screenshots.py"
+    purpose: "Captures a user-selected physical display during live system-audio recording and embeds each PNG with its audio-timeline timestamp in the transcript."
+    critical: false
+    authoritative_sources:
+      - "transcriptforge/screenshots.py"
+      - "transcriptforge/app.py"
+      - "transcriptforge/recording.py"
+      - "transcriptforge/controller.py"
+      - "transcriptforge/output.py"
+    supporting_sources:
+      - "tests/test_output.py"
+      - "README.md"
+    dependencies:
+      - "mss"
+      - "Pillow"
+    constraints:
+      - "The user chooses one physical display; the application hides briefly for the capture so its own window is not included when it occupies that display."
+      - "Capture timestamps use recorded audio duration and exclude paused intervals to align with transcript segment times."
+      - "PNG files are copied beside the final transcript in a sibling folder named <transcript stem>_images and referenced by relative Markdown image links."
+      - "Only screenshots captured during live recording are associated; a different input file will not receive those captures."
 
   - name: "Transcription controller and media pipeline"
     path: "transcriptforge/controller.py"
@@ -307,6 +331,7 @@ system_or_information_flow:
   outputs:
     - "A timestamped Markdown transcript in the selected output location."
     - "A local WAV recording when live system-audio capture is used."
+    - "Optional PNG screenshots saved in a transcript-named sibling folder and embedded in the final Markdown with audio-timeline timestamps."
     - "Optional speaker-review JSON and temporary review clips when human review is needed."
     - "Local JSON settings, history, rejection records, and speaker profiles."
 
@@ -314,7 +339,7 @@ file_structure:
   key_paths:
     - path: "AGENTS.md"
       purpose: "Repository-specific versioning, test, documentation, and context-maintenance instructions."
-    - path: "TRANSCRIPTFORGE_CONTEXT_v1.15.0.yaml"
+    - path: "TRANSCRIPTFORGE_CONTEXT_v1.17.0.yaml"
       purpose: "Versioned project map, source routing, workflows, dependencies, and constraints."
     - path: "README.md"
       purpose: "Current user-facing overview, guided setup, usage, speaker workflow, CLI examples, and local-data behavior."
@@ -332,6 +357,8 @@ file_structure:
       purpose: "Local JSON settings, including the recent Add content provider history."
     - path: "transcriptforge/recording.py"
       purpose: "Background Windows playback loopback recording and PCM WAV output."
+    - path: "transcriptforge/screenshots.py"
+      purpose: "Enumeration of physical displays and PNG capture for live meeting context."
     - path: "transcriptforge/instance_guard.py"
       purpose: "Per-session Windows event marker preventing duplicate desktop application windows."
     - path: "transcriptforge/window_recovery.py"
@@ -371,7 +398,7 @@ source_of_truth:
     - path: "DOC/SPEAKER_RECOGNITION_CURRENT_STATE.md"
       supports: "Speaker-recognition status and documented limitations, checked against source and tests."
   derived:
-    - path: "TRANSCRIPTFORGE_CONTEXT_v1.15.0.yaml"
+    - path: "TRANSCRIPTFORGE_CONTEXT_v1.17.0.yaml"
       derived_from:
         - "AGENTS.md"
         - "README.md"
@@ -447,10 +474,12 @@ workflows:
     steps:
       - "Start background WASAPI loopback capture and write a PCM WAV in the configured folder."
       - "Optionally pause and resume capture; an amber text indicator states when audio is not being saved."
+      - "Choose a physical display and click Take picture during recording or pause; the app hides briefly and captures a PNG timestamped on the saved audio timeline."
       - "Select Stop & transcribe when the meeting ends; TranscriptForge finalizes the WAV before proceeding."
       - "Carry the current meeting selection into the ordinary speaker-review and transcription flow."
+      - "After transcription, copy the PNG images beside the final Markdown in <transcript stem>_images and embed them with their timestamps in a Screenshots section."
     outputs:
-      - "A local playback recording and, when requested, the resulting Markdown transcript."
+      - "A local playback recording, optional timestamped screenshots, and, when requested, a Markdown transcript with embedded screenshot links."
     failure_handling:
       - "Report device or file errors and retain any valid partial WAV for manual transcription."
       - "Capture system playback only; microphone input is not included."
@@ -900,7 +929,7 @@ ai_navigation:
     - step: 2
       action: "Use this context file to route the task to relevant sources."
       sources:
-        - "TRANSCRIPTFORGE_CONTEXT_v1.15.0.yaml"
+        - "TRANSCRIPTFORGE_CONTEXT_v1.17.0.yaml"
     - step: 3
       action: "Verify current behavior against implementation and relevant tests; consult user documentation for supported workflows."
       sources:

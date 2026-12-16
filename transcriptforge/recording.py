@@ -76,6 +76,7 @@ class PlaybackAudioRecorder:
         self._pause_event = threading.Event()
         self._state_lock = threading.Lock()
         self._transition_generation = 0
+        self._frames_written = 0
         self._thread: threading.Thread | None = None
 
     def start(self) -> Path:
@@ -117,6 +118,12 @@ class PlaybackAudioRecorder:
     def is_paused(self) -> bool:
         return self._pause_event.is_set()
 
+    @property
+    def recorded_seconds(self) -> float:
+        """Audio timeline position, excluding paused playback intervals."""
+        with self._state_lock:
+            return self._frames_written / self.sample_rate
+
     def join(self, timeout: float | None = None) -> None:
         if self._thread is not None:
             self._thread.join(timeout)
@@ -157,6 +164,8 @@ class PlaybackAudioRecorder:
                         )
                     output.writeframesraw(_pcm16le(data))
                     frames_written += data.shape[0]
+                    with self._state_lock:
+                        self._frames_written = frames_written
             if frames_written == 0:
                 raise RuntimeError(
                     "No playback audio was captured. Check that audio was playing and try again."

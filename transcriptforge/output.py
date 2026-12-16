@@ -4,6 +4,7 @@ import shutil
 import tempfile
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote
 
 from .models import Segment, ProcessingStats
 
@@ -34,11 +35,18 @@ def timestamp(seconds: float) -> str:
     h, whole = divmod(whole, 3600); m, s = divmod(whole, 60)
     return f"{h:02d}:{m:02d}:{s:02d}.{fraction:02d}"
 
-def render_markdown(source: Path, model: str, language: str, duration: float, segments: list[Segment], stats: ProcessingStats, cache: Path, include_timestamps: bool = True, summary: str = "") -> str:
+def render_markdown(source: Path, model: str, language: str, duration: float, segments: list[Segment], stats: ProcessingStats, cache: Path, include_timestamps: bool = True, summary: str = "", screenshots=()) -> str:
     lines = [f"# Transcript: {source.name}", ""]
     if summary.strip():
         lines.extend(["## Summary", "", summary.strip(), ""])
-    lines.extend([f"**Generated:** {datetime.now().astimezone().strftime('%Y-%m-%d %H:%M:%S %Z')}  ", f"**Source:** `{source}`  ", f"**Model:** `{model}`  ", f"**Language:** `{language}`  ", f"**Duration:** `{timestamp(duration)}`", "", "## Transcript", ""])
+    lines.extend([f"**Generated:** {datetime.now().astimezone().strftime('%Y-%m-%d %H:%M:%S %Z')}  ", f"**Source:** `{source}`  ", f"**Model:** `{model}`  ", f"**Language:** `{language}`  ", f"**Duration:** `{timestamp(duration)}`", ""])
+    if screenshots:
+        lines.extend(["## Screenshots", ""])
+        for image_path, seconds in screenshots:
+            relative = Path(image_path).relative_to(Path(image_path).parents[1]).as_posix()
+            image_url = quote(relative, safe="/")
+            lines.extend([f"**Time in recording: {timestamp(seconds)}**", "", f"![Screen capture at {timestamp(seconds)}]({image_url})", ""])
+    lines.extend(["## Transcript", ""])
     lines.extend((f"[{timestamp(s.start)} - {timestamp(s.end)}] " if include_timestamps else "") + (f"{s.speaker}: " if s.speaker else "") + s.text.strip() for s in segments if s.text.strip())
     return "\n".join(lines) + "\n"
 
@@ -53,6 +61,26 @@ def atomic_write(path: Path, content: str) -> None:
         try: os.unlink(temp_name)
         except OSError: pass
         raise
+
+
+def save_screenshots(screenshots, output: Path):
+    """Copy live capture images beside the transcript and return linked paths."""
+    screenshots = list(screenshots or ())
+    if not screenshots:
+        return []
+    folder = output.with_name(f"{output.stem}_images")
+    folder.mkdir(parents=True, exist_ok=True)
+    saved = []
+    for source, seconds in screenshots:
+        source = Path(source)
+        target = folder / source.name
+        suffix = 1
+        while target.exists():
+            target = folder / f"{source.stem}-{suffix}{source.suffix}"
+            suffix += 1
+        shutil.copy2(source, target)
+        saved.append((target, float(seconds)))
+    return saved
 
 
 def append_markdown_content(path: Path, provider: str, content: str) -> None:

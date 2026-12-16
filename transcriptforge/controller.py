@@ -7,7 +7,7 @@ from .copilot_summary import CopilotSummaryClient, DEFAULT_PROJECT_CONTEXT, MODE
 from .media import decode_to_wav, source_requires_download, temporary_work_dir, wait_for_local_media
 from .meeting_log import meeting_log_status, protect_meeting_log
 from .models_cache import cache_dir, load_model
-from .output import atomic_write, rename_media_to_match_output, render_markdown
+from .output import atomic_write, rename_media_to_match_output, render_markdown, save_screenshots
 from .speakers import SpeakerProfileStore, analyze_speakers, apply_speaker_names, fill_unknown_speakers_from_neighbors, refine_unresolved_clusters, save_confirmed_profiles
 from .transcription import transcribe_samples
 
@@ -73,8 +73,8 @@ class TranscriptionController:
             return ""
         finally:
             self.summary_client = None
-    def start(self, source: Path, output: Path, model_name: str, language="en", retain_wav=False, include_timestamps=True, identify_speakers=False, rename_source=True, overwrite_media=False, expected_speakers=None, max_speakers=None, meeting_selected=False, generate_summary=False, summary_project_context=DEFAULT_PROJECT_CONTEXT, meeting_title="", summary_model_id=MODEL_ID, summary_provider=GITHUB_COPILOT_PROVIDER):
-        self.cancel_event.clear(); self.review_event.clear(); self.transcription_ready_event.clear(); self.pending_output = output; self.pending_rename_source = rename_source; self.pending_overwrite_media = overwrite_media; self.speaker_names = {}; self.speaker_learning = {}; self.thread = threading.Thread(target=self._run, args=(source, output, model_name, language, retain_wav, include_timestamps, identify_speakers, rename_source, overwrite_media, expected_speakers, max_speakers, meeting_selected, generate_summary, summary_project_context, meeting_title, summary_model_id, summary_provider), daemon=True); self.thread.start()
+    def start(self, source: Path, output: Path, model_name: str, language="en", retain_wav=False, include_timestamps=True, identify_speakers=False, rename_source=True, overwrite_media=False, expected_speakers=None, max_speakers=None, meeting_selected=False, generate_summary=False, summary_project_context=DEFAULT_PROJECT_CONTEXT, meeting_title="", summary_model_id=MODEL_ID, summary_provider=GITHUB_COPILOT_PROVIDER, screenshots=()):
+        self.cancel_event.clear(); self.review_event.clear(); self.transcription_ready_event.clear(); self.pending_output = output; self.pending_rename_source = rename_source; self.pending_overwrite_media = overwrite_media; self.speaker_names = {}; self.speaker_learning = {}; self.thread = threading.Thread(target=self._run, args=(source, output, model_name, language, retain_wav, include_timestamps, identify_speakers, rename_source, overwrite_media, expected_speakers, max_speakers, meeting_selected, generate_summary, summary_project_context, meeting_title, summary_model_id, summary_provider, tuple(screenshots)), daemon=True); self.thread.start()
     def _emit(self, kind, value=None): self.callback(kind, value)
 
     def _review_speakers(self, analysis, wav, source, expected_speakers, meeting_selected):
@@ -137,7 +137,7 @@ class TranscriptionController:
         save_confirmed_profiles(analysis, confirmed, profile_store, {"source": str(source.resolve())}, learning)
         return {**matches, **confirmed}
 
-    def _run(self, source, output, model_name, language, retain_wav, include_timestamps, identify_speakers, rename_source, overwrite_media, expected_speakers, max_speakers, meeting_selected, generate_summary, summary_project_context, meeting_title, summary_model_id, summary_provider):
+    def _run(self, source, output, model_name, language, retain_wav, include_timestamps, identify_speakers, rename_source, overwrite_media, expected_speakers, max_speakers, meeting_selected, generate_summary, summary_project_context, meeting_title, summary_model_id, summary_provider, screenshots=()):
         try:
             if source_requires_download(source):
                 self._emit("log", "The recording is online-only. Waiting for OneDrive to download it; use Cancel to stop and try again later.")
@@ -189,7 +189,12 @@ class TranscriptionController:
                         if markdown_source != source.resolve(): self._emit("log", f"Renamed source media before writing transcript: {markdown_source}")
                     except Exception as exc:
                         self._emit("log", f"Warning: source media could not be renamed before writing transcript: {exc}")
-                atomic_write(output, render_markdown(markdown_source, model_name, language, len(samples) / rate, segments, stats, cache_dir(), include_timestamps, summary))
+                saved_screenshots = []
+                try:
+                    saved_screenshots = save_screenshots(screenshots, output)
+                except OSError as exc:
+                    self._emit("log", f"Warning: screenshot images could not be copied beside the transcript: {exc}")
+                atomic_write(output, render_markdown(markdown_source, model_name, language, len(samples) / rate, segments, stats, cache_dir(), include_timestamps, summary, saved_screenshots))
                 log_status = meeting_log_status(output)
                 if log_status:
                     self._emit("log", log_status)

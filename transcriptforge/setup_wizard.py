@@ -39,6 +39,8 @@ _PACKAGE_DETAILS = {
     "resemblyzer": ("Optional local speaker identification", False, "resemblyzer"),
     "pywin32": ("Optional Python COM client for Outlook Classic; PowerShell fallback is available", False, "win32com"),
     "soundcard": ("Optional live system-audio recording", False, "soundcard"),
+    "mss": ("Optional selected-display meeting screenshots", False, "mss"),
+    "pillow": ("Optional PNG screenshot image support", False, "PIL"),
     "github-copilot-sdk": ("Optional GitHub Copilot transcript summaries", False, "copilot"),
     "pyjwt": ("Optional ChatGPT account sign-in for transcript summaries", False, "jwt"),
     "cryptography": ("Optional cryptographic verification for ChatGPT sign-in", False, "cryptography"),

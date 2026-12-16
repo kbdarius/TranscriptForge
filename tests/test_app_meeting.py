@@ -123,6 +123,7 @@ class RecordingControlTests(unittest.TestCase):
             recording_state_label=_FakeButton(),
             pause_button=_FakeButton(),
         )
+        state._update_screenshot_controls = MethodType(App._update_screenshot_controls, state)
         state._set_live_recording_state = MethodType(App._set_live_recording_state, state)
         return state
 
@@ -135,6 +136,33 @@ class RecordingControlTests(unittest.TestCase):
         self.assertEqual(state.recording_state_label.options["bg"], "#f9a825")
         self.assertEqual(state.pause_button.options["text"], "Resume recording")
         self.assertEqual(state.pause_button.options["state"], "normal")
+
+    def test_screenshot_button_is_available_only_during_live_capture(self):
+        state = SimpleNamespace(
+            _live_recording_state="idle",
+            awaiting_transcription=False,
+            _pending_live_transcription=False,
+            controller=None,
+            screen_displays=[SimpleNamespace(label="Display 1")],
+            screen_display_var=_FakeVariable("Display 1"),
+            screen_display_combo=_FakeCombo(),
+            screen_refresh_button=_FakeButton(),
+            take_screenshot_button=_FakeButton(),
+        )
+        state._update_screenshot_controls = MethodType(App._update_screenshot_controls, state)
+
+        App._update_screenshot_controls(state)
+        self.assertEqual(state.take_screenshot_button.options["state"], "disabled")
+        self.assertEqual(state.screen_display_combo.configure_options["state"], "readonly")
+
+        state._live_recording_state = "paused"
+        App._update_screenshot_controls(state)
+        self.assertEqual(state.take_screenshot_button.options["state"], "normal")
+
+        state.awaiting_transcription = True
+        App._update_screenshot_controls(state)
+        self.assertEqual(state.take_screenshot_button.options["state"], "disabled")
+        self.assertEqual(state.screen_display_combo.configure_options["state"], "disabled")
 
     def test_pause_and_resume_keep_focus_on_the_same_button(self):
         recorder = SimpleNamespace(pause=Mock(return_value=True), resume=Mock(return_value=True))

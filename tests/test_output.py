@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from transcriptforge.models import Segment, ProcessingStats
-from transcriptforge.output import append_markdown_content, render_markdown, atomic_write, rename_media_to_match_output, sanitize_output_filename
+from transcriptforge.output import append_markdown_content, render_markdown, atomic_write, rename_media_to_match_output, sanitize_output_filename, save_screenshots
 
 class OutputTests(unittest.TestCase):
     def test_render_and_atomic_write(self):
@@ -24,6 +24,28 @@ class OutputTests(unittest.TestCase):
         self.assertLess(rendered.index("## Summary"), rendered.index("**Generated:**"))
         self.assertLess(rendered.index("## Summary"), rendered.index("## Transcript"))
         self.assertIn("- **DIU:** Verification planning", rendered)
+
+    def test_screenshots_are_copied_and_embedded_with_recording_timestamps(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            capture = root / "recordings" / "system-recording_screenshots" / "screenshot-001.png"
+            capture.parent.mkdir(parents=True)
+            capture.write_bytes(b"png bytes")
+            output = root / "meeting notes.md"
+
+            saved = save_screenshots([(capture, 12.345)], output)
+            rendered = render_markdown(
+                Path("recording.wav"), "small.en", "en", 15,
+                [Segment(12, 13, "This slide matters")], ProcessingStats(), root / "models",
+                screenshots=saved,
+            )
+
+            image = root / "meeting notes_images" / capture.name
+            self.assertEqual(image.read_bytes(), b"png bytes")
+            self.assertIn("## Screenshots", rendered)
+            self.assertIn("Time in recording: 00:00:12.35", rendered)
+            self.assertIn("![Screen capture at 00:00:12.35](meeting%20notes_images/screenshot-001.png)", rendered)
+            self.assertLess(rendered.index("## Screenshots"), rendered.index("## Transcript"))
 
     def test_media_is_moved_to_match_transcript_stem(self):
         with tempfile.TemporaryDirectory() as directory:

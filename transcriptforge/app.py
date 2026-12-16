@@ -27,7 +27,9 @@ from .media import SUPPORTED_EXTENSIONS, source_requires_download
 from .meeting_log import configure_meeting_log, is_managed_meeting_log, meeting_log_location
 from .models_cache import MODEL_NAMES, cache_dir, download_model, model_available
 from .output import append_markdown_content, sanitize_output_filename
+from .output import timestamp as format_timestamp
 from .recording import PlaybackAudioRecorder
+from .screenshots import available_displays, capture_display
 from .settings import ContentProviderHistory, FilenameTemplateSettings, LiveRecordingFolderSettings, MeetingOutputSettings, OutputLocationHistory, PreferencesSettings, RecordingFolderSettings, RecordingHistory, SampleRejectionStore
 from .speakers import SpeakerProfileStore, remove_review_sample
 from .speaker_names import commit_speaker_name_value, similar_speaker_names, speaker_name_choices, speaker_name_suggestions
@@ -43,6 +45,8 @@ class App(tk.Tk):
         super().__init__(); self.title(f"TranscriptForge v{__version__}"); self.geometry("950x680"); self.events = queue.Queue(); self.controller = None; self.speaker_review = None; self.speaker_review_analysis = None; self._recent_speaker_names = []; self.output_history = OutputLocationHistory(); self.recording_settings = RecordingFolderSettings(); self.meeting_output_settings = MeetingOutputSettings(); self.outlook_meetings = []; self.outlook_meeting_date = datetime.now().date(); self.selected_outlook_meeting = None; self.outlook_loading = True; self.outlook_ready = False; self._outlook_fetch_started = False
         self._scheduled_meeting_dialog = None; self._scheduled_meeting_combo = None; self._scheduled_meeting_var = None; self._scheduled_meeting_status = None; self._scheduled_speaker_limit_var = None; self._scheduled_meeting_user_selected = False; self._scheduled_meetings = []
         self.live_recording_settings = LiveRecordingFolderSettings()
+        self.screen_displays = []; self._screenshots_for_recording = []; self._screenshot_counter = 0; self._screenshot_source_path = None; self._screenshot_announcement_token = 0
+        self.screen_display_var = tk.StringVar(value="")
         self.content_provider_history = ContentProviderHistory()
         default_live_folder = self.live_recording_settings.folder or self.recording_settings.folder or str(Path.home() / "Recordings")
         self.live_recording_folder_var = tk.StringVar(value=default_live_folder)
@@ -66,8 +70,16 @@ class App(tk.Tk):
         self.recording_state_label = tk.Label(status_row, textvariable=self.recording_state_var, padx=8, pady=3, bg="#5f6368", fg="white")
         self.recording_state_label.grid(row=0, column=1, sticky="e")
         self.log = tk.Text(root, height=15, state="disabled", wrap="word"); self.log.grid(row=7, column=0, columnspan=4, sticky="nsew", pady=8); root.rowconfigure(7, weight=1)
-        self.new_button = ttk.Button(root, text="New transcription", command=self._new_transcription); self.new_button.grid(row=8, column=0, sticky="w")
-        actions = ttk.Frame(root); actions.grid(row=8, column=1, columnspan=3, sticky="e")
+        ttk.Label(root, text="Screen for screenshots").grid(row=8, column=0, sticky="w", pady=4)
+        self.screen_display_combo = ttk.Combobox(root, textvariable=self.screen_display_var, state="readonly")
+        self.screen_display_combo.grid(row=8, column=1, sticky="ew", pady=4)
+        self.screen_refresh_button = ttk.Button(root, text="Refresh screens", command=self._refresh_screen_displays)
+        self.screen_refresh_button.grid(row=8, column=2, padx=5)
+        self.take_screenshot_button = ttk.Button(root, text="Take picture", command=self._take_meeting_screenshot, state="disabled")
+        self.take_screenshot_button.grid(row=8, column=3, padx=5)
+        self._refresh_screen_displays()
+        self.new_button = ttk.Button(root, text="New transcription", command=self._new_transcription); self.new_button.grid(row=9, column=0, sticky="w")
+        actions = ttk.Frame(root); actions.grid(row=9, column=1, columnspan=3, sticky="e")
         self.record_button = ttk.Button(actions, text="Record system audio", command=self._toggle_live_recording); self.record_button.pack(side="left", padx=4); self._job_controls.append(self.record_button)
         self.pause_button = ttk.Button(actions, text="Pause recording", command=self._toggle_live_recording_pause, state="disabled"); self.pause_button.pack(side="left", padx=4)
         self.transcribe_button = ttk.Button(actions, text="Transcribe", command=self._start, state="disabled"); self.transcribe_button.pack(side="left", padx=4)
@@ -1316,6 +1328,84 @@ class App(tk.Tk):
         else:
             self._start_live_recording()
 
+    def _refresh_screen_displays(self):
+        previous = self.screen_display_var.get()
+        try:
+            self.screen_displays = available_displays()
+        except (OSError, RuntimeError) as exc:
+            self.screen_displays = []
+            self._write_log(f"Screen capture is unavailable: {exc}")
+        labels = [display.label for display in self.screen_displays]
+        self.screen_display_combo.configure(values=labels, state="readonly" if labels else "disabled")
+        self.screen_display_var.set(previous if previous in labels else (labels[0] if labels else "No displays available"))
+        self._update_screenshot_controls()
+
+    def _update_screenshot_controls(self):
+        if not hasattr(self, "take_screenshot_button"):
+            return
+        state = getattr(self, "_live_recording_state", "idle")
+        busy = getattr(self, "awaiting_transcription", False) or getattr(self, "_pending_live_transcription", False)
+        controller_thread = getattr(getattr(self, "controller", None), "thread", None)
+        busy = busy or (controller_thread is not None and controller_thread.is_alive())
+        capture_active = state in {"recording", "paused"}
+        selection_state = "disabled" if busy or state not in {"idle", "recording", "paused"} else "readonly"
+        self.screen_display_combo.configure(state=selection_state if self.screen_displays else "disabled")
+        self.screen_refresh_button.configure(state="disabled" if busy or state not in {"idle", "recording", "paused"} else "normal")
+        selected = any(display.label == self.screen_display_var.get() for display in self.screen_displays)
+        self.take_screenshot_button.configure(state="normal" if capture_active and selected and not busy else "disabled")
+
+    def _take_meeting_screenshot(self):
+        recorder = self.live_recorder
+        if recorder is None or self._live_recording_state not in {"recording", "paused"}:
+            return
+        display = next((item for item in self.screen_displays if item.label == self.screen_display_var.get()), None)
+        if display is None:
+            return messagebox.showinfo(self._window_title("Choose a screen"), "Select a display before taking a picture.", parent=self)
+        self._screenshot_counter += 1
+        path = recorder.output_path
+        if path is None:
+            return
+        folder = path.with_name(f"{path.stem}_screenshots")
+        image_path = folder / f"screenshot-{self._screenshot_counter:03d}.png"
+        self._pending_screenshot = (display, image_path, recorder)
+        self.take_screenshot_button.configure(state="disabled")
+        self.withdraw()
+        self.after(350, self._capture_pending_screenshot)
+
+    def _capture_pending_screenshot(self):
+        display, image_path, recorder = self._pending_screenshot
+        seconds = recorder.recorded_seconds
+        image_path = image_path.with_name(
+            f"{image_path.stem}-{format_timestamp(seconds).replace(':', '-')}.png"
+        )
+        error = None
+        try:
+            width, height = capture_display(display.index, image_path)
+        except (OSError, RuntimeError, ValueError) as exc:
+            error = exc
+            self._screenshot_counter -= 1
+        finally:
+            self.deiconify()
+            self._pending_screenshot = None
+            self._update_screenshot_controls()
+        if error is not None:
+            messagebox.showerror(self._window_title("Screenshot failed"), str(error), parent=self)
+            self.after_idle(self.take_screenshot_button.focus_set)
+            return
+        self._screenshots_for_recording.append((image_path, seconds))
+        message = f"Captured {display.label} at {format_timestamp(seconds)} ({width} x {height})."
+        self.status_var.set(message)
+        self._write_log(message)
+        self._screenshot_announcement_token += 1
+        token = self._screenshot_announcement_token
+        self.take_screenshot_button.configure(text=f"Take picture (captured {format_timestamp(seconds)})")
+        self.after_idle(self.take_screenshot_button.focus_set)
+        self.after(5000, lambda: self._restore_screenshot_button_label(token))
+
+    def _restore_screenshot_button_label(self, token):
+        if token == self._screenshot_announcement_token:
+            self.take_screenshot_button.configure(text="Take picture")
+
     def _set_live_recording_state(self, state):
         self._live_recording_state = state
         presentations = {
@@ -1334,6 +1424,7 @@ class App(tk.Tk):
             text="Resume recording" if state == "paused" else "Pause recording",
             state="normal" if state in {"recording", "paused"} else "disabled",
         )
+        self._update_screenshot_controls()
 
     def _toggle_live_recording_pause(self):
         recorder = self.live_recorder
@@ -1380,6 +1471,9 @@ class App(tk.Tk):
                 parent=self,
             )
         self.live_recorder = recorder
+        self._screenshots_for_recording = []
+        self._screenshot_counter = 0
+        self._screenshot_source_path = None
         self._capture_should_transcribe = False
         self._capture_discard = False
         self._close_after_capture = False
@@ -1500,6 +1594,7 @@ class App(tk.Tk):
             self.status_var.set("Live recording file unavailable.")
             return
         self._prepare_recorded_input(path)
+        self._screenshot_source_path = path.resolve()
         self._remember_live_recording(path)
         self._write_log(f"Saved live system-audio recording: {path}")
         if close_when_done:
@@ -1514,6 +1609,7 @@ class App(tk.Tk):
             self._maybe_start_pending_live_transcription()
         else:
             self.status_var.set("Live recording saved. Choose Transcribe when ready.")
+        self._update_screenshot_controls()
 
     def _fail_live_recording(self, error):
         path, detail, has_audio = error
@@ -1544,6 +1640,7 @@ class App(tk.Tk):
             self._remember_live_recording(saved_path)
             if not close_when_done:
                 self._prepare_recorded_input(saved_path)
+                self._screenshot_source_path = saved_path.resolve()
             detail = f"{detail}\n\nPartial audio was saved and can be transcribed:\n{saved_path}"
         if close_when_done:
             self.destroy()
@@ -1621,7 +1718,10 @@ class App(tk.Tk):
         self.active_source = source; self.active_output = output; self.active_meeting = meeting; self._recent_speaker_names = []; self.controller = TranscriptionController(lambda k, v: self.events.put((k, v)), self._summary_client); self._set_job_fields_enabled(False); self.transcribe_button.configure(state="disabled"); self.new_button.configure(state="disabled"); self.append_button.configure(state="disabled"); self.cancel_button.configure(state="normal", text="Cancel waiting" if self._cloud_wait_requested else "Cancel"); self.progress["value"] = 0; self._write_log("Starting local transcription...")
         if self._cloud_wait_requested:
             self.cancel_button.focus_set()
-        self.controller.start(source, output, self.model_var.get(), self.language_var.get(), self.retain.get(), self.include_timestamps.get(), identify_speakers, self.rename_source.get(), self.rename_overwrite, expected_speakers, max_speakers, meeting is not None, self.generate_copilot_summary.get(), self.summary_project_context_var.get(), meeting.subject if meeting is not None else "", self.copilot_model_var.get(), self.summary_provider_var.get())
+        screenshots = self._screenshots_for_recording if self._screenshot_source_path == source.resolve() else ()
+        if self._screenshots_for_recording and not screenshots:
+            self._write_log("Saved screenshots were not attached because the selected input is not the recording they were captured with.")
+        self.controller.start(source, output, self.model_var.get(), self.language_var.get(), self.retain.get(), self.include_timestamps.get(), identify_speakers, self.rename_source.get(), self.rename_overwrite, expected_speakers, max_speakers, meeting is not None, self.generate_copilot_summary.get(), self.summary_project_context_var.get(), meeting.subject if meeting is not None else "", self.copilot_model_var.get(), self.summary_provider_var.get(), screenshots=screenshots)
 
     def _confirm_cloud_source(self, source: Path) -> bool:
         self._cloud_wait_requested = False
@@ -2192,6 +2292,7 @@ class App(tk.Tk):
             or self._pending_live_transcription
         ):
             self.record_button.configure(state="disabled")
+        self._update_screenshot_controls()
     def _reset(self):
         self.awaiting_transcription = False
         self._set_job_fields_enabled(True)
@@ -2222,7 +2323,7 @@ class App(tk.Tk):
             except OSError as exc:
                 self._write_log(f"Could not update recording history: {exc}")
     def _new_transcription(self):
-        self.input_var.set(""); self.folder_var.set(""); self.filename_var.set(""); self.meeting_var.set("Select a meeting (optional)" if self.outlook_meetings else self._no_outlook_meetings_text()); self.selected_outlook_meeting = None; self.active_meeting = None; self.model_var.set("small.en"); self.language_var.set("en"); self.expected_speakers_var.set(""); self.retain.set(False); self.include_timestamps.set(True); self.open_after.set(True); self.identify_speakers.set(False); self.rename_source.set(True); self.awaiting_transcription = False; self.progress["value"] = 0; self.status_var.set("Select an audio or video file."); self.log.configure(state="normal"); self.log.delete("1.0", "end"); self.log.configure(state="disabled"); self.transcribe_button.configure(state="disabled", text="Transcribe"); self.append_button.configure(state="disabled")
+        self.input_var.set(""); self.folder_var.set(""); self.filename_var.set(""); self._screenshots_for_recording = []; self._screenshot_source_path = None; self.meeting_var.set("Select a meeting (optional)" if self.outlook_meetings else self._no_outlook_meetings_text()); self.selected_outlook_meeting = None; self.active_meeting = None; self.model_var.set("small.en"); self.language_var.set("en"); self.expected_speakers_var.set(""); self.retain.set(False); self.include_timestamps.set(True); self.open_after.set(True); self.identify_speakers.set(False); self.rename_source.set(True); self.awaiting_transcription = False; self.progress["value"] = 0; self.status_var.set("Select an audio or video file."); self.log.configure(state="normal"); self.log.delete("1.0", "end"); self.log.configure(state="disabled"); self.transcribe_button.configure(state="disabled", text="Transcribe"); self.append_button.configure(state="disabled")
     def _append_content(self):
         path = getattr(self, "active_output", None)
         if not path or not Path(path).is_file():
