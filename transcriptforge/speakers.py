@@ -53,6 +53,8 @@ class SpeakerCluster:
     training_embeddings: list[list[float]] = field(default_factory=list)
     training_qualities: list[float] = field(default_factory=list)
     over_limit: bool = False
+    closest_profile_name: str | None = None
+    closest_profile_score: float | None = None
 
 
 @dataclass
@@ -765,6 +767,15 @@ def _mark_speaker_overflow(clusters: list[SpeakerCluster], max_speakers: int | N
         cluster.over_limit = cluster.identifier not in primary
 
 
+def _closest_profile_candidate(
+    store: SpeakerProfileStore,
+    embedding: list[float],
+    excluded_sources: list[str | Path] | None = None,
+) -> tuple[str | None, float | None]:
+    candidates = store.match_candidates(embedding, excluded_sources=excluded_sources)
+    return candidates[0] if candidates else (None, None)
+
+
 def analyze_speakers(
     samples: np.ndarray,
     rate: int,
@@ -814,13 +825,33 @@ def analyze_speakers(
         samples_for_review = [item[0] for item in ranked]
         sample_embeddings = [item[1].astype(float).tolist() for item in ranked]
         vector = cluster["centroid"].astype(float).tolist()
+        closest_profile_name = None
+        closest_profile_score = None
         if cluster.get("profile_name"):
             suggested, score = cluster["profile_name"], cluster.get("profile_score")
         else:
             suggested, score, _margin = store.best_match_with_margin(vector, allowed_names=expected_speakers, minimum_margin=PROFILE_MATCH_MARGIN, excluded_sources=excluded_sources)
+            if suggested is None:
+                closest_profile_name, closest_profile_score = _closest_profile_candidate(
+                    store, vector, excluded_sources
+                )
         training = [item.astype(float).tolist() for item in embeddings]
         training_qualities = quality_values
-        output.append(SpeakerCluster(identifier, vector, intervals, samples_for_review, suggested, score, sample_embeddings, training, training_qualities))
+        output.append(
+            SpeakerCluster(
+                identifier,
+                vector,
+                intervals,
+                samples_for_review,
+                suggested,
+                score,
+                sample_embeddings,
+                training,
+                training_qualities,
+                closest_profile_name=closest_profile_name,
+                closest_profile_score=closest_profile_score,
+            )
+        )
         interval_labels.extend((start, end, identifier) for start, end in intervals)
         log(f"Detected {identifier} with {len(intervals)} voice samples")
     _mark_speaker_overflow(output, max_speakers)
@@ -880,6 +911,15 @@ def refine_unresolved_clusters(analysis: SpeakerAnalysis, names: dict[str, str],
         else:
             if not preserve_hints:
                 cluster.suggested_name = None
+            candidate_name, candidate_score = _closest_profile_candidate(
+                store, cluster.embedding
+            )
+            if candidate_name is not None:
+                cluster.closest_profile_name = candidate_name
+                cluster.closest_profile_score = candidate_score
+            elif not preserve_hints:
+                cluster.closest_profile_name = None
+                cluster.closest_profile_score = None
             unresolved.append(cluster)
     return final_names, unresolved, store
 

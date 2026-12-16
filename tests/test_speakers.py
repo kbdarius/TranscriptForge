@@ -2,11 +2,12 @@ import tempfile
 import unittest
 import math
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
 from transcriptforge.models import Segment
-from transcriptforge.speakers import SpeakerAnalysis, SpeakerCluster, SpeakerProfileStore, _cluster_observations, _mark_speaker_overflow, apply_speaker_names, cosine_similarity, fill_unknown_speakers_from_neighbors, refine_unresolved_clusters, remove_review_sample
+from transcriptforge.speakers import SpeakerAnalysis, SpeakerCluster, SpeakerProfileStore, _cluster_observations, _mark_speaker_overflow, analyze_speakers, apply_speaker_names, cosine_similarity, fill_unknown_speakers_from_neighbors, refine_unresolved_clusters, remove_review_sample
 
 
 class SpeakerTests(unittest.TestCase):
@@ -70,6 +71,43 @@ class SpeakerTests(unittest.TestCase):
             store.add_confirmed_embedding("Alex", [1.0, 0.0]); store.add_confirmed_embedding("Blair", [0.99, 0.1])
             name, score, margin = store.best_match_with_margin([1.0, 0.05], threshold=0.0)
             self.assertIsNotNone(name); self.assertIsNotNone(score); self.assertLess(margin, 0.04)
+
+    def test_analysis_shows_closest_profile_outside_roster_without_auto_assigning(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = SpeakerProfileStore(Path(directory) / "profiles.json")
+            store.add_confirmed_embedding("Invitee", [0.0, 1.0])
+            store.add_confirmed_embedding("Known guest", [1.0, 0.0])
+            embedding = np.array([0.8, 0.6], dtype=np.float32)
+
+            class Encoder:
+                def embed_utterance(self, _waveform):
+                    return embedding
+
+            grouped_cluster = {
+                "centroid": embedding,
+                "embeddings": [embedding],
+                "intervals": [(0.0, 1.0)],
+                "qualities": [1.0],
+                "review_scores": [1.0],
+            }
+            with (
+                patch("transcriptforge.speakers._voice_intervals", return_value=[(0.0, 1.0)]),
+                patch("transcriptforge.speakers._sample_ranges", return_value=[(0.0, 1.0)]),
+                patch("transcriptforge.speakers._interval_quality", return_value=1.0),
+                patch("transcriptforge.speakers._load_encoder", return_value=Encoder()),
+                patch("transcriptforge.speakers._cluster_observations", return_value=[grouped_cluster]),
+                patch("transcriptforge.speakers.SpeakerProfileStore", return_value=store),
+            ):
+                analysis = analyze_speakers(
+                    np.zeros(16000, dtype=np.float32),
+                    16000,
+                    expected_speakers=["Invitee"],
+                )
+
+            cluster = analysis.clusters[0]
+            self.assertIsNone(cluster.suggested_name)
+            self.assertEqual(cluster.closest_profile_name, "Known guest")
+            self.assertAlmostEqual(cluster.closest_profile_score, 0.8)
 
     def test_confirmed_outlook_name_merges_profile_and_persists_alias(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -232,6 +270,26 @@ class SpeakerTests(unittest.TestCase):
             names, unresolved, _ = refine_unresolved_clusters(analysis, {"SPEAKER_01": "Alex", "SPEAKER_02": ""}, store)
             self.assertEqual(names["SPEAKER_02"], "Alex")
             self.assertEqual(unresolved, [])
+
+    def test_refinement_shows_low_confidence_profile_without_auto_assigning(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = SpeakerProfileStore(Path(directory) / "profiles.json")
+            store.add_confirmed_embedding("Alex", [1.0, 0.0])
+            cluster = SpeakerCluster(
+                "SPEAKER_01",
+                [0.7, math.sqrt(0.51)],
+                [(0.0, 2.0)],
+                [(0.0, 2.0)],
+            )
+
+            names, unresolved, _ = refine_unresolved_clusters(
+                SpeakerAnalysis([cluster], []), {"SPEAKER_01": ""}, store
+            )
+
+            self.assertEqual(names["SPEAKER_01"], "")
+            self.assertEqual(unresolved, [cluster])
+            self.assertEqual(cluster.closest_profile_name, "Alex")
+            self.assertLess(cluster.closest_profile_score, 0.78)
 
     def test_unknown_is_not_auto_replaced(self):
         with tempfile.TemporaryDirectory() as directory:

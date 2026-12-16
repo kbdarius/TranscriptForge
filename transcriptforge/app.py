@@ -2034,7 +2034,15 @@ class App(tk.Tk):
             self._render_sample_controls(sample_controls, source, cluster)
 
             suggestion = cluster.suggested_name or ""
-            hint = f"  (suggested {suggestion}, {cluster.suggestion_score:.0%})" if suggestion and cluster.suggestion_score is not None else ""
+            if suggestion and cluster.suggestion_score is not None:
+                hint = f"  (suggested {suggestion}, {cluster.suggestion_score:.0%})"
+            elif cluster.closest_profile_name and cluster.closest_profile_score is not None:
+                hint = (
+                    f"  (closest saved profile: {cluster.closest_profile_name}, "
+                    f"{cluster.closest_profile_score:.0%}; review manually)"
+                )
+            else:
+                hint = ""
             ttk.Label(row, text=hint).pack(side="left", padx=4)
             variable = tk.StringVar()
             name_vars[cluster.identifier] = variable

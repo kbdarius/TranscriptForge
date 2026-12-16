@@ -93,11 +93,17 @@ class TranscriptionController:
             self.review_event.clear()
             if self.cancel_event.is_set():
                 raise InterruptedError("Speaker review cancelled")
+            additional_names = list(confirmed.values())
+            additional_names.extend(
+                cluster.closest_profile_name
+                for cluster in clusters
+                if cluster.closest_profile_name
+            )
             self._emit("speaker_review", {
                 "wav_path": str(wav),
                 "analysis": analysis,
                 "clusters": clusters,
-                "existing_names": _review_speaker_names(profile_store, review_names, confirmed.values()),
+                "existing_names": _review_speaker_names(profile_store, review_names, additional_names),
                 "title": "Identify remaining speakers" if confirmed else "Identify speakers",
                 "instructions": instructions,
             })
