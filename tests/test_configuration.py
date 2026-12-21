@@ -18,7 +18,7 @@ class ConfigurationTests(unittest.TestCase):
             rejections = SampleRejectionStore(source / "speaker-sample-rejections.json")
             rejections.add([0.0, 1.0], "Too noisy or unclear", "note", "meeting.wav")
             package = root / "transfer.tfconfig"
-            export_configuration(package, {"identify_speakers": True, "language": "en"}, ["Standup"], profiles, rejections)
+            export_configuration(package, {"identify_speakers": True, "language": "en", "ai_summary_features_enabled": False}, ["Standup"], profiles, rejections)
             with zipfile.ZipFile(package) as exported:
                 manifest = json.loads(exported.read("manifest.json"))
             self.assertIn("content_provider_history", manifest["excludes"])
@@ -29,6 +29,7 @@ class ConfigurationTests(unittest.TestCase):
             self.assertEqual(result["templates"], 1); self.assertEqual(result["profiles"], 1); self.assertEqual(result["rejections"], 1)
             self.assertEqual(len(imported.profiles["Alex"]), 2)
             self.assertEqual(result["preferences"]["identify_speakers"], True)
+            self.assertEqual(result["preferences"]["ai_summary_features_enabled"], False)
 
     def test_export_import_preserves_confirmed_outlook_name_aliases(self):
         with tempfile.TemporaryDirectory() as directory:

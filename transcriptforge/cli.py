@@ -54,6 +54,12 @@ def _review_path(args, output: Path) -> Path:
     return Path(args.review_out or args.speaker_review) if args.review_out or args.speaker_review else output.with_suffix(".speaker-review.json")
 
 
+def _ai_summary_features_enabled() -> bool:
+    """Honor the desktop app's persistent summary master switch in the CLI."""
+    value = PreferencesSettings().values.get("ai_summary_features_enabled", True)
+    return value if isinstance(value, bool) else True
+
+
 def _pending_dir(source: Path) -> Path:
     digest = hashlib.sha1(str(source.resolve()).encode("utf-8")).hexdigest()[:16]
     return settings_dir() / "pending-speaker-review" / digest
@@ -133,7 +139,7 @@ def _transcribe(args) -> int:
                 if inferred:
                     _emit(args.json_events, "log", message=f"Filled {inferred} short Unknown segment(s) from matching neighboring speakers.")
             summary = ""
-            if args.copilot_summary:
+            if args.copilot_summary and _ai_summary_features_enabled():
                 provider_name = "ChatGPT" if args.summary_provider == "chatgpt" else "GitHub Copilot"
                 _emit(args.json_events, "stage", message=f"Creating optional {provider_name} summary")
                 try:
@@ -149,6 +155,8 @@ def _transcribe(args) -> int:
                     _emit(args.json_events, "log", message=f"{provider_name} summary used model '{actual_model}'.")
                 except Exception as exc:
                     _emit(args.json_events, "log", message=f"Warning: GitHub Copilot summary was skipped: {exc}")
+            elif args.copilot_summary:
+                _emit(args.json_events, "log", message="AI summary features are disabled in local preferences. No transcript text was sent.")
             protect_meeting_log(output)
             atomic_write(output, render_markdown(source, args.model, args.language, len(samples) / rate, segments, stats, cache_dir(), not args.no_timestamps, summary))
             log_status = meeting_log_status(output)

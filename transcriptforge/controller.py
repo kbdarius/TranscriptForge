@@ -73,8 +73,8 @@ class TranscriptionController:
             return ""
         finally:
             self.summary_client = None
-    def start(self, source: Path, output: Path, model_name: str, language="en", retain_wav=False, include_timestamps=True, identify_speakers=False, rename_source=True, overwrite_media=False, expected_speakers=None, max_speakers=None, meeting_selected=False, generate_summary=False, summary_project_context=DEFAULT_PROJECT_CONTEXT, meeting_title="", summary_model_id=MODEL_ID, summary_provider=GITHUB_COPILOT_PROVIDER, screenshots=()):
-        self.cancel_event.clear(); self.review_event.clear(); self.transcription_ready_event.clear(); self.pending_output = output; self.pending_rename_source = rename_source; self.pending_overwrite_media = overwrite_media; self.speaker_names = {}; self.speaker_learning = {}; self.thread = threading.Thread(target=self._run, args=(source, output, model_name, language, retain_wav, include_timestamps, identify_speakers, rename_source, overwrite_media, expected_speakers, max_speakers, meeting_selected, generate_summary, summary_project_context, meeting_title, summary_model_id, summary_provider, tuple(screenshots)), daemon=True); self.thread.start()
+    def start(self, source: Path, output: Path, model_name: str, language="en", retain_wav=False, include_timestamps=True, identify_speakers=False, rename_source=True, overwrite_media=False, expected_speakers=None, max_speakers=None, meeting_selected=False, generate_summary=False, summary_project_context=DEFAULT_PROJECT_CONTEXT, meeting_title="", summary_model_id=MODEL_ID, summary_provider=GITHUB_COPILOT_PROVIDER, screenshots=(), summary_features_enabled=True):
+        self.cancel_event.clear(); self.review_event.clear(); self.transcription_ready_event.clear(); self.pending_output = output; self.pending_rename_source = rename_source; self.pending_overwrite_media = overwrite_media; self.speaker_names = {}; self.speaker_learning = {}; self.thread = threading.Thread(target=self._run, args=(source, output, model_name, language, retain_wav, include_timestamps, identify_speakers, rename_source, overwrite_media, expected_speakers, max_speakers, meeting_selected, generate_summary, summary_project_context, meeting_title, summary_model_id, summary_provider, tuple(screenshots), summary_features_enabled), daemon=True); self.thread.start()
     def _emit(self, kind, value=None): self.callback(kind, value)
 
     def _review_speakers(self, analysis, wav, source, expected_speakers, meeting_selected):
@@ -137,7 +137,7 @@ class TranscriptionController:
         save_confirmed_profiles(analysis, confirmed, profile_store, {"source": str(source.resolve())}, learning)
         return {**matches, **confirmed}
 
-    def _run(self, source, output, model_name, language, retain_wav, include_timestamps, identify_speakers, rename_source, overwrite_media, expected_speakers, max_speakers, meeting_selected, generate_summary, summary_project_context, meeting_title, summary_model_id, summary_provider, screenshots=()):
+    def _run(self, source, output, model_name, language, retain_wav, include_timestamps, identify_speakers, rename_source, overwrite_media, expected_speakers, max_speakers, meeting_selected, generate_summary, summary_project_context, meeting_title, summary_model_id, summary_provider, screenshots=(), summary_features_enabled=True):
         try:
             if source_requires_download(source):
                 self._emit("log", "The recording is online-only. Waiting for OneDrive to download it; use Cancel to stop and try again later.")
@@ -175,7 +175,7 @@ class TranscriptionController:
                     if inferred:
                         self._emit("log", f"Filled {inferred} short Unknown segment(s) from matching neighboring speakers.")
                 summary = ""
-                if generate_summary:
+                if generate_summary and summary_features_enabled:
                     if self.cancel_event.is_set():
                         raise InterruptedError("Transcription cancelled")
                     summary = self._generate_summary(segments, summary_project_context, meeting_title, summary_model_id, summary_provider)

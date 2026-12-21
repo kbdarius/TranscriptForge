@@ -1,4 +1,6 @@
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from transcriptforge.controller import TranscriptionController
 from transcriptforge.models import Segment
@@ -38,6 +40,20 @@ class FailingSummaryClientFactory:
 
 
 class ControllerSummaryTests(unittest.TestCase):
+    @patch("transcriptforge.controller.threading.Thread")
+    def test_start_propagates_disabled_summary_features_to_worker(self, thread):
+        controller = TranscriptionController()
+
+        controller.start(
+            Path("meeting.wav"), Path("meeting.md"), "small.en",
+            generate_summary=True, summary_features_enabled=False,
+        )
+
+        args = thread.call_args.kwargs["args"]
+        self.assertTrue(args[12])
+        self.assertFalse(args[-1])
+        thread.return_value.start.assert_called_once_with()
+
     def test_summary_failure_is_logged_and_does_not_raise(self):
         events = []
         controller = TranscriptionController(events.append, FailingSummaryClient)

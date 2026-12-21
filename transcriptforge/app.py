@@ -53,7 +53,7 @@ class App(tk.Tk):
         self.live_recorder = None; self._live_recording_state = "idle"; self._capture_should_transcribe = False; self._capture_discard = False; self._close_after_capture = False; self._pending_live_transcription = False
         self.input_var = tk.StringVar(); self.folder_var = tk.StringVar(); self.filename_var = tk.StringVar(); self.meeting_var = tk.StringVar(); self.model_var = tk.StringVar(value="small.en"); self.language_var = tk.StringVar(value="en"); self.expected_speakers_var = tk.StringVar(); self.status_var = tk.StringVar(value="Select an audio or video file.")
         self.recording_state_var = tk.StringVar(value="NOT RECORDING")
-        self.generate_copilot_summary = tk.BooleanVar(value=False); self.summary_project_context_var = tk.StringVar(value=DEFAULT_PROJECT_CONTEXT); self.summary_provider_var = tk.StringVar(value=GITHUB_COPILOT_PROVIDER); self.summary_github_account_var = tk.StringVar(value=""); self.copilot_model_var = tk.StringVar(value=MODEL_ID); self.copilot_model_display_var = tk.StringVar(value=MODEL_NAME); self.copilot_model_ids_by_label = {MODEL_NAME: MODEL_ID}; self.summary_model_ids = {GITHUB_COPILOT_PROVIDER: MODEL_ID, CHATGPT_PROVIDER: DEFAULT_MODEL_ID}; self.copilot_status_var = tk.StringVar(value="Connection not checked"); self.copilot_status_label = None; self.copilot_test_button = None; self.copilot_scan_button = None; self.copilot_model_combo = None; self.copilot_provider_combo = None; self.copilot_connect_button = None; self.copilot_account_combo = None; self.copilot_account_scan_button = None; self.copilot_account_display_var = tk.StringVar(value="Refresh accounts to choose a GitHub account"); self.copilot_account_ids_by_label = {}; self.github_accounts: list[GitHubAccountOption] = []; self.github_account_scan_token = 0; self.copilot_request_client = None; self.copilot_dialog = None; self.copilot_validation_token = 0; self.chatgpt_authenticator = ChatGPTAuthenticator()
+        self.ai_summary_features_enabled = tk.BooleanVar(value=True); self.generate_copilot_summary = tk.BooleanVar(value=False); self.summary_project_context_var = tk.StringVar(value=DEFAULT_PROJECT_CONTEXT); self.summary_provider_var = tk.StringVar(value=GITHUB_COPILOT_PROVIDER); self.summary_github_account_var = tk.StringVar(value=""); self.copilot_model_var = tk.StringVar(value=MODEL_ID); self.copilot_model_display_var = tk.StringVar(value=MODEL_NAME); self.copilot_model_ids_by_label = {MODEL_NAME: MODEL_ID}; self.summary_model_ids = {GITHUB_COPILOT_PROVIDER: MODEL_ID, CHATGPT_PROVIDER: DEFAULT_MODEL_ID}; self.copilot_status_var = tk.StringVar(value="Connection not checked"); self.copilot_status_label = None; self.copilot_test_button = None; self.copilot_scan_button = None; self.copilot_model_combo = None; self.copilot_provider_combo = None; self.copilot_connect_button = None; self.copilot_account_combo = None; self.copilot_account_scan_button = None; self.copilot_account_display_var = tk.StringVar(value="Refresh accounts to choose a GitHub account"); self.copilot_account_ids_by_label = {}; self.github_accounts: list[GitHubAccountOption] = []; self.github_account_scan_token = 0; self.copilot_request_client = None; self.copilot_dialog = None; self.copilot_validation_token = 0; self._ai_summary_dependent_controls = []; self.chatgpt_authenticator = ChatGPTAuthenticator()
         self.filename_templates = FilenameTemplateSettings(); self._job_controls = []; self._build(); self._load_preferences(); self.identify_speakers.set(self.identify_speakers.get() or identify_speakers); self.model_var.trace_add("write", lambda *_: self._update_model_button()); self._update_model_button(); self.after(100, self._poll); self.after(150, lambda: self._startup(initial_input, auto_start, prompt_recording_folder, recording_folder)); self.after(250, self._load_outlook_meetings)
         self.protocol("WM_DELETE_WINDOW", self._close_application)
         install_window_recovery(self)
@@ -375,7 +375,8 @@ class App(tk.Tk):
         model_ids[provider] = self.copilot_model_var.get().strip()
         account_variable = getattr(self, "summary_github_account_var", None)
         account = account_variable.get().strip() if account_variable is not None else ""
-        return {"language": self.language_var.get(), "whisper_model": self.model_var.get(), "expected_speakers": self.expected_speakers_var.get(), "retain_wav": self.retain.get(), "include_timestamps": self.include_timestamps.get(), "open_after": self.open_after.get(), "identify_speakers": self.identify_speakers.get(), "rename_source": self.rename_source.get(), "generate_copilot_summary": self.generate_copilot_summary.get(), "summary_project_context": self.summary_project_context_var.get(), "summary_provider": provider, "summary_github_account": account, "summary_model_id": self.copilot_model_var.get(), "summary_model_ids": dict(model_ids)}
+        summary_features_enabled = self._ai_summary_features_are_enabled()
+        return {"language": self.language_var.get(), "whisper_model": self.model_var.get(), "expected_speakers": self.expected_speakers_var.get(), "retain_wav": self.retain.get(), "include_timestamps": self.include_timestamps.get(), "open_after": self.open_after.get(), "identify_speakers": self.identify_speakers.get(), "rename_source": self.rename_source.get(), "ai_summary_features_enabled": summary_features_enabled, "generate_copilot_summary": summary_features_enabled and self.generate_copilot_summary.get(), "summary_project_context": self.summary_project_context_var.get(), "summary_provider": provider, "summary_github_account": account, "summary_model_id": self.copilot_model_var.get(), "summary_model_ids": dict(model_ids)}
 
     def _load_preferences(self):
         preferences = PreferencesSettings().values
@@ -392,8 +393,9 @@ class App(tk.Tk):
             self.summary_model_ids[str(preferences.get("summary_provider") or GITHUB_COPILOT_PROVIDER)] = preferences["summary_model_id"].strip()
         provider = preferences.get("summary_provider") if preferences.get("summary_provider") in (GITHUB_COPILOT_PROVIDER, CHATGPT_PROVIDER) else GITHUB_COPILOT_PROVIDER
         self.summary_provider_var.set(provider); saved_model = self.summary_model_ids.get(provider, MODEL_ID if provider == GITHUB_COPILOT_PROVIDER else DEFAULT_MODEL_ID); self.copilot_model_var.set(saved_model); self.copilot_model_display_var.set(MODEL_NAME if provider == GITHUB_COPILOT_PROVIDER and saved_model == MODEL_ID else saved_model); self.copilot_model_ids_by_label = {self.copilot_model_display_var.get(): saved_model}
-        for key, variable in (("retain_wav", self.retain), ("include_timestamps", self.include_timestamps), ("open_after", self.open_after), ("identify_speakers", self.identify_speakers), ("rename_source", self.rename_source), ("generate_copilot_summary", self.generate_copilot_summary)):
+        for key, variable in (("retain_wav", self.retain), ("include_timestamps", self.include_timestamps), ("open_after", self.open_after), ("identify_speakers", self.identify_speakers), ("rename_source", self.rename_source), ("generate_copilot_summary", self.generate_copilot_summary), ("ai_summary_features_enabled", self.ai_summary_features_enabled)):
             if isinstance(preferences.get(key), bool): variable.set(preferences[key])
+        if not self.ai_summary_features_enabled.get(): self.generate_copilot_summary.set(False)
 
     def _save_preferences(self):
         PreferencesSettings().save(self._configuration_preferences())
@@ -433,6 +435,10 @@ class App(tk.Tk):
                 self.summary_provider_var.set(imported_provider); saved_model = self.summary_model_ids.get(imported_provider, MODEL_ID if imported_provider == GITHUB_COPILOT_PROVIDER else DEFAULT_MODEL_ID); self.copilot_model_var.set(saved_model); self.copilot_model_display_var.set(MODEL_NAME if imported_provider == GITHUB_COPILOT_PROVIDER and saved_model == MODEL_ID else saved_model); self.copilot_model_ids_by_label = {self.copilot_model_display_var.get(): saved_model}
                 for key, variable in (("retain_wav", self.retain), ("include_timestamps", self.include_timestamps), ("open_after", self.open_after), ("identify_speakers", self.identify_speakers), ("rename_source", self.rename_source)):
                     if isinstance(preferences.get(key), bool): variable.set(preferences[key])
+                if isinstance(preferences.get("ai_summary_features_enabled"), bool):
+                    self.ai_summary_features_enabled.set(preferences["ai_summary_features_enabled"])
+                if not self.ai_summary_features_enabled.get():
+                    self.generate_copilot_summary.set(False)
             self.filename_templates.load(); self._save_preferences()
             self._write_log(f"Imported configuration: {result.get('profiles', 0)} new voice samples and {result.get('rejections', 0)} sample decisions.")
             messagebox.showinfo(self._window_title("Configuration imported"), f"Imported {result.get('profiles', 0)} new voice samples and {result.get('rejections', 0)} sample decisions.\n\nThis PC's folder settings and histories were left unchanged.", parent=self)
@@ -602,18 +608,33 @@ class App(tk.Tk):
         dialog = tk.Toplevel(parent); self.copilot_dialog = dialog
         dialog.title(self._window_title("AI summary provider")); dialog.transient(parent); dialog.resizable(True, False)
         frame = ttk.Frame(dialog, padding=14); frame.pack(fill="both", expand=True)
+        master_checkbox = ttk.Checkbutton(
+            frame,
+            text="Allow AI summary features",
+            variable=self.ai_summary_features_enabled,
+            command=self._set_ai_summary_features_enabled,
+        )
+        master_checkbox.pack(anchor="w")
+        master_info_label = ttk.Label(
+            frame,
+            text="When off, provider connections, account and model scans, model tests, and AI summary requests are disabled. Existing sign-in credentials are kept and are not revoked.",
+            wraplength=560,
+        )
+        master_info_label.pack(anchor="w", pady=(4, 10))
         summary_checkbox = ttk.Checkbutton(
             frame,
             text="Add a short AI summary to the top of each transcript",
             variable=self.generate_copilot_summary,
         )
         summary_checkbox.pack(anchor="w")
-        ttk.Label(
+        summary_info_label = ttk.Label(
             frame,
             text="When enabled, the meeting title, speaker names, and bounded transcript text are sent to the selected provider. Audio, file paths, and voice profiles stay local.",
             wraplength=560,
-        ).pack(anchor="w", pady=(6, 10))
-        ttk.Label(frame, text="AI provider").pack(anchor="w")
+        )
+        summary_info_label.pack(anchor="w", pady=(6, 10))
+        provider_label = ttk.Label(frame, text="AI provider")
+        provider_label.pack(anchor="w")
         provider_labels = {GITHUB_COPILOT_PROVIDER: "GitHub Copilot", CHATGPT_PROVIDER: "ChatGPT"}
         provider_display_var = tk.StringVar(value=provider_labels.get(self.summary_provider_var.get(), "GitHub Copilot"))
         self.copilot_provider_combo = ttk.Combobox(frame, textvariable=provider_display_var, values=tuple(provider_labels.values()), state="readonly", width=42)
@@ -638,7 +659,8 @@ class App(tk.Tk):
             command=lambda: self._scan_github_accounts(dialog),
         )
         self.copilot_account_scan_button.pack(side="left", padx=(8, 0))
-        ttk.Label(frame, text="Model (Alt+M)").pack(anchor="w")
+        model_label = ttk.Label(frame, text="Model (Alt+M)")
+        model_label.pack(anchor="w")
         model_row = ttk.Frame(frame); model_row.pack(fill="x", pady=(2, 4))
         self.copilot_model_combo = ttk.Combobox(
             model_row,
@@ -661,11 +683,12 @@ class App(tk.Tk):
             command=lambda: self._connect_chatgpt(dialog),
         )
         self.copilot_connect_button.pack(anchor="w", pady=(2, 6))
-        ttk.Label(
+        provider_info_label = ttk.Label(
             frame,
             text="GitHub accounts come from the GitHub CLI (`gh auth status`), not directly from VS Code sign-ins. Sign in each account with `gh auth login` before refreshing. Scan sends no transcript. ChatGPT requires a one-time browser authorization.",
             wraplength=560,
-        ).pack(anchor="w", pady=(0, 10))
+        )
+        provider_info_label.pack(anchor="w", pady=(0, 10))
         project_label = ttk.Label(frame, text="Weekly-report projects and aliases")
         project_label.pack(anchor="w")
         project_entry = ttk.Entry(frame, textvariable=self.summary_project_context_var, width=72, takefocus=True)
@@ -695,6 +718,7 @@ class App(tk.Tk):
             self.github_account_scan_token += 1
             self.copilot_status_label = None
             self.copilot_dialog = None
+            self._ai_summary_dependent_controls = []
             try: dialog.grab_release()
             except tk.TclError: pass
             dialog.destroy()
@@ -703,14 +727,48 @@ class App(tk.Tk):
 
         close_button = ttk.Button(frame, text="Close", command=close_dialog)
         close_button.pack(anchor="e", pady=(14, 0))
+        self._ai_summary_dependent_controls = [
+            summary_checkbox,
+            summary_info_label,
+            provider_label,
+            github_account_label,
+            self.copilot_provider_combo,
+            self.copilot_account_combo,
+            self.copilot_account_scan_button,
+            self.copilot_model_combo,
+            self.copilot_scan_button,
+            model_label,
+            self.copilot_connect_button,
+            provider_info_label,
+            project_label,
+            project_entry,
+            self.copilot_test_button,
+            self.copilot_status_label,
+        ]
         dialog.protocol("WM_DELETE_WINDOW", close_dialog)
         dialog.bind("<Escape>", lambda _event: close_dialog())
         dialog.bind("<Alt-m>", lambda _event: self.copilot_model_combo.focus_set())
         dialog.bind("<Alt-w>", lambda _event: project_entry.focus_set())
         dialog.grab_set()
-        dialog.after_idle(summary_checkbox.focus_set)
+        dialog.after_idle(master_checkbox.focus_set)
         self._update_summary_provider_controls()
-        dialog.after_idle(lambda: self._scan_github_accounts(dialog, silent=True))
+        if self._ai_summary_features_are_enabled():
+            dialog.after_idle(lambda: self._scan_github_accounts(dialog, silent=True))
+
+    def _ai_summary_features_are_enabled(self):
+        variable = getattr(self, "ai_summary_features_enabled", None)
+        return bool(variable.get()) if variable is not None else True
+
+    def _set_ai_summary_features_enabled(self):
+        if not self._ai_summary_features_are_enabled():
+            self.generate_copilot_summary.set(False)
+            self.copilot_validation_token += 1
+            self.github_account_scan_token += 1
+            if self.copilot_request_client is not None:
+                self.copilot_request_client.cancel()
+                self.copilot_request_client = None
+        self._update_summary_provider_controls()
+        self._save_preferences()
 
     def _set_copilot_status(self, message, *, focus=False):
         self.copilot_status_var.set(message)
@@ -727,6 +785,8 @@ class App(tk.Tk):
         setter(message) if setter is not None else self.copilot_status_var.set(message)
 
     def _select_summary_provider(self, label):
+        if not self._ai_summary_features_are_enabled():
+            return
         provider = CHATGPT_PROVIDER if label == "ChatGPT" else GITHUB_COPILOT_PROVIDER
         self.summary_model_ids[self.summary_provider_var.get()] = self.copilot_model_var.get().strip()
         self.summary_provider_var.set(provider)
@@ -738,6 +798,19 @@ class App(tk.Tk):
         self._update_summary_provider_controls()
 
     def _update_summary_provider_controls(self):
+        if not self._ai_summary_features_are_enabled():
+            for control in getattr(self, "_ai_summary_dependent_controls", ()):
+                try:
+                    control.configure(state="disabled")
+                except tk.TclError:
+                    pass
+            return
+        for control in getattr(self, "_ai_summary_dependent_controls", ()):
+            try:
+                state = "readonly" if control in (self.copilot_provider_combo, self.copilot_model_combo) else "normal"
+                control.configure(state=state)
+            except tk.TclError:
+                pass
         github_selected = self.summary_provider_var.get() == GITHUB_COPILOT_PROVIDER
         if self.copilot_connect_button is not None:
             self.copilot_connect_button.configure(state="normal" if not github_selected else "disabled")
@@ -757,7 +830,7 @@ class App(tk.Tk):
         )
 
     def _scan_github_accounts(self, owner, *, silent=False):
-        if self.copilot_account_scan_button is None or self.summary_provider_var.get() != GITHUB_COPILOT_PROVIDER:
+        if not self._ai_summary_features_are_enabled() or self.copilot_account_scan_button is None or self.summary_provider_var.get() != GITHUB_COPILOT_PROVIDER:
             return
         self.github_account_scan_token += 1
         token = self.github_account_scan_token
@@ -821,6 +894,8 @@ class App(tk.Tk):
         setter(message) if setter is not None else self.copilot_status_var.set(message)
 
     def _summary_client(self, model_id, provider=GITHUB_COPILOT_PROVIDER):
+        if not self._ai_summary_features_are_enabled():
+            raise RuntimeError("AI summary features are disabled in Setup.")
         if provider == CHATGPT_PROVIDER:
             return ChatGPTSummaryClient(access_token=self.chatgpt_authenticator.access_token(), model_id=model_id)
         account_variable = getattr(self, "summary_github_account_var", None)
@@ -829,6 +904,8 @@ class App(tk.Tk):
         return CopilotSummaryClient(model_id=model_id, github_token=token, github_account=account)
 
     def _connect_chatgpt(self, owner):
+        if not self._ai_summary_features_are_enabled():
+            return
         if self.copilot_request_client is not None:
             self.copilot_request_client.cancel()
         self.copilot_validation_token += 1
@@ -867,7 +944,7 @@ class App(tk.Tk):
         show(self._window_title("ChatGPT connected" if success else "ChatGPT connection failed"), message, parent=owner)
 
     def _scan_copilot_models(self, owner):
-        if self.copilot_scan_button is None:
+        if not self._ai_summary_features_are_enabled() or self.copilot_scan_button is None:
             return
         if self.copilot_request_client is not None:
             self.copilot_request_client.cancel()
@@ -941,6 +1018,8 @@ class App(tk.Tk):
         show(self._window_title(title), message, parent=owner)
 
     def _test_copilot_connection(self, owner):
+        if not self._ai_summary_features_are_enabled():
+            return
         button = self.copilot_test_button
         if button is None:
             return
@@ -1721,7 +1800,7 @@ class App(tk.Tk):
         screenshots = self._screenshots_for_recording if self._screenshot_source_path == source.resolve() else ()
         if self._screenshots_for_recording and not screenshots:
             self._write_log("Saved screenshots were not attached because the selected input is not the recording they were captured with.")
-        self.controller.start(source, output, self.model_var.get(), self.language_var.get(), self.retain.get(), self.include_timestamps.get(), identify_speakers, self.rename_source.get(), self.rename_overwrite, expected_speakers, max_speakers, meeting is not None, self.generate_copilot_summary.get(), self.summary_project_context_var.get(), meeting.subject if meeting is not None else "", self.copilot_model_var.get(), self.summary_provider_var.get(), screenshots=screenshots)
+        self.controller.start(source, output, self.model_var.get(), self.language_var.get(), self.retain.get(), self.include_timestamps.get(), identify_speakers, self.rename_source.get(), self.rename_overwrite, expected_speakers, max_speakers, meeting is not None, self.generate_copilot_summary.get(), self.summary_project_context_var.get(), meeting.subject if meeting is not None else "", self.copilot_model_var.get(), self.summary_provider_var.get(), screenshots=screenshots, summary_features_enabled=self._ai_summary_features_are_enabled())
 
     def _confirm_cloud_source(self, source: Path) -> bool:
         self._cloud_wait_requested = False

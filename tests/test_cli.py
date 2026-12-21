@@ -4,12 +4,26 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
-from transcriptforge.cli import _emit, _review_names, build_parser
+from transcriptforge.cli import _ai_summary_features_enabled, _emit, _review_names, build_parser
 from transcriptforge.settings import FilenameTemplateSettings, MeetingOutputSettings, PreferencesSettings, RecordingFolderSettings, RecordingHistory, SampleRejectionStore
 
 
 class CliTests(unittest.TestCase):
+    def test_global_ai_summary_setting_disables_cli_summary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = PreferencesSettings(Path(directory) / "preferences.json")
+            settings.save({"ai_summary_features_enabled": False})
+            with patch("transcriptforge.cli.PreferencesSettings", return_value=settings):
+                self.assertFalse(_ai_summary_features_enabled())
+
+    def test_missing_global_ai_summary_setting_preserves_legacy_cli_behavior(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = PreferencesSettings(Path(directory) / "preferences.json")
+            with patch("transcriptforge.cli.PreferencesSettings", return_value=settings):
+                self.assertTrue(_ai_summary_features_enabled())
+
     def test_parser_supports_machine_readable_transcription(self):
         args = build_parser().parse_args(["--json-events", "transcribe", "meeting.mp4", "--speakers", "--copilot-summary", "--meeting-title", "DIU review", "--summary-model", "gpt-test"])
         self.assertTrue(args.json_events)

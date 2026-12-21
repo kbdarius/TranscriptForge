@@ -235,7 +235,8 @@ class CopilotPreferenceTests(unittest.TestCase):
         client.last_summary_used_excerpt = False
         client.last_model_used = "gpt-test"
         client.summarize.return_value = "- **NexusGateway:** Project planning"
-        app = SimpleNamespace(summary_github_account_var=_FakeVariable("second"))
+        app = SimpleNamespace(summary_github_account_var=_FakeVariable("second"), ai_summary_features_enabled=_FakeVariable(True))
+        app._ai_summary_features_are_enabled = MethodType(App._ai_summary_features_are_enabled, app)
         events = []
         controller = TranscriptionController(
             lambda kind, value=None: events.append((kind, value)),
@@ -324,14 +325,53 @@ class CopilotPreferenceTests(unittest.TestCase):
             open_after=_FakeVariable(True),
             identify_speakers=_FakeVariable(False),
             rename_source=_FakeVariable(True),
+            ai_summary_features_enabled=_FakeVariable(False),
             generate_copilot_summary=_FakeVariable(True),
             summary_project_context_var=_FakeVariable("DIU; NexusGateway (Digi)"),
             copilot_model_var=_FakeVariable("gpt-test"),
         )
+        app._ai_summary_features_are_enabled = MethodType(App._ai_summary_features_are_enabled, app)
         preferences = App._configuration_preferences(app)
-        self.assertTrue(preferences["generate_copilot_summary"])
+        self.assertFalse(preferences["ai_summary_features_enabled"])
+        self.assertFalse(preferences["generate_copilot_summary"])
         self.assertEqual(preferences["summary_project_context"], "DIU; NexusGateway (Digi)")
         self.assertEqual(preferences["summary_model_id"], "gpt-test")
+
+    def test_disabling_ai_summary_clears_opt_in_cancels_request_and_saves(self):
+        request = SimpleNamespace(cancel=Mock())
+        app = SimpleNamespace(
+            ai_summary_features_enabled=_FakeVariable(False),
+            generate_copilot_summary=_FakeVariable(True),
+            copilot_validation_token=4,
+            github_account_scan_token=7,
+            copilot_request_client=request,
+            _update_summary_provider_controls=Mock(),
+            _save_preferences=Mock(),
+        )
+        app._ai_summary_features_are_enabled = MethodType(App._ai_summary_features_are_enabled, app)
+
+        App._set_ai_summary_features_enabled(app)
+
+        self.assertFalse(app.generate_copilot_summary.get())
+        self.assertEqual(app.copilot_validation_token, 5)
+        self.assertEqual(app.github_account_scan_token, 8)
+        request.cancel.assert_called_once_with()
+        self.assertIsNone(app.copilot_request_client)
+        app._update_summary_provider_controls.assert_called_once_with()
+        app._save_preferences.assert_called_once_with()
+
+    def test_disabled_ai_summary_switch_disables_all_dependent_controls(self):
+        controls = [_FakeButton(), _FakeCombo()]
+        app = SimpleNamespace(
+            ai_summary_features_enabled=_FakeVariable(False),
+            _ai_summary_dependent_controls=controls,
+        )
+        app._ai_summary_features_are_enabled = MethodType(App._ai_summary_features_are_enabled, app)
+
+        App._update_summary_provider_controls(app)
+
+        self.assertEqual(controls[0].options["state"], "disabled")
+        self.assertEqual(controls[1].configure_options["state"], "disabled")
 
     @patch("transcriptforge.app.messagebox.showinfo")
     def test_current_connection_result_reenables_button_without_forcing_focus(self, showinfo):
