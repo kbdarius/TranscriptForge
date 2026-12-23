@@ -36,6 +36,11 @@ def load_model(name: str, cache: Path | None = None):
     source_cache = find_model_cache(name, cache)
     if source_cache is None:
         raise RuntimeError(f"Model {name} is not cached. Use Download model first.")
+    # Small autoregressive steps can spend more time synchronizing than
+    # computing when PyTorch starts a worker for every logical processor.
+    import torch
+    if torch.get_num_threads() > 4:
+        torch.set_num_threads(4)
     return whisper.load_model(name, download_root=str(source_cache), device="cpu")
 
 def download_model(name: str, cache: Path | None = None):

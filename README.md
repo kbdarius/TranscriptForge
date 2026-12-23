@@ -2,7 +2,9 @@
 
 TranscriptForge is a local-first Windows desktop application for turning an audio or video file into a timestamped Markdown transcript. Audio is decoded locally with the FFmpeg executable supplied by `imageio-ffmpeg`, then passed to local Whisper as NumPy samples. Audio is never uploaded. Transcript text remains local unless an optional GitHub Copilot or ChatGPT summary is explicitly enabled.
 
-Current version: `0.39.0`.
+Current version: `0.39.1`.
+
+Once Whisper loads, the status shows elapsed transcription time. The progress bar advances after each audio window, while **Cancel** is checked between decoding steps. Local Whisper uses up to four CPU threads per operation to reduce contention on high-core-count PCs.
 
 If the current version has already been built and verified, run `Build_Install_TranscriptForge.bat -InstallOnly` to install and open that build without rebuilding it.
 

@@ -1,4 +1,6 @@
 import threading
+import time
+from contextlib import ExitStack
 from pathlib import Path
 
 from .audio import read_wav
@@ -167,7 +169,33 @@ class TranscriptionController:
                         self._emit("log", "No distinct voice samples were found; continuing without speaker labels.")
                 self._emit("status", "Loading local Whisper model")
                 model = load_model(model_name, cache_dir())
-                segments, stats = transcribe_samples(samples, rate, model, language, self.cancel_event, lambda x: self._emit("log", x), lambda x: self._emit("progress", .2 + x * .8 if identify_speakers else x))
+                if self.cancel_event.is_set():
+                    raise InterruptedError("Transcription cancelled")
+                self._emit("log", f"Whisper {model_name} loaded. Transcribing {len(samples) / rate:.0f} seconds of audio.")
+                self._emit("status", "Transcribing audio locally...")
+                started = time.monotonic()
+                last_update = -1
+
+                def check_decode(_module, _inputs):
+                    nonlocal last_update
+                    if self.cancel_event.is_set():
+                        raise InterruptedError("Transcription cancelled")
+                    elapsed = int(time.monotonic() - started)
+                    if elapsed != last_update:
+                        last_update = elapsed
+                        self._emit("status", f"Transcribing audio locally — {elapsed // 60}:{elapsed % 60:02d} elapsed")
+
+                # Whisper can spend minutes inside a single window. Check between
+                # tokens without changing its audio boundaries or timestamps.
+                with ExitStack() as hooks:
+                    for part in (getattr(model, "encoder", None), getattr(model, "decoder", None)):
+                        if part is not None:
+                            hooks.callback(part.register_forward_pre_hook(check_decode).remove)
+                    segments, stats = transcribe_samples(
+                        samples, rate, model, language, self.cancel_event,
+                        lambda x: self._emit("log", x),
+                        lambda x: self._emit("progress", .2 + x * .8 if identify_speakers else x),
+                    )
                 if self.cancel_event.is_set(): raise InterruptedError("Transcription cancelled")
                 if analysis and analysis.clusters:
                     apply_speaker_names(segments, analysis, self.speaker_names, save_profiles=False)
