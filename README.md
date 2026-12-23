@@ -2,7 +2,11 @@
 
 TranscriptForge is a local-first Windows desktop application for turning an audio or video file into a timestamped Markdown transcript. Audio is decoded locally with the FFmpeg executable supplied by `imageio-ffmpeg`, then passed to local Whisper as NumPy samples. Audio is never uploaded. Transcript text remains local unless an optional GitHub Copilot or ChatGPT summary is explicitly enabled.
 
-Current version: `0.38.4`.
+Current version: `0.38.5`.
+
+On Windows the build script creates a local Python environment if needed, installs the app dependencies and PyInstaller, then checks package compatibility and runtime features before packaging. Guided Setup also verifies the actual speaker encoder, FFmpeg, PNG encoding and Windows COM components. Both installers use prebuilt WebRTC voice detection on Windows with Resemblyzer 0.1.4 and Python's built-in typing module.
+
+For newer PyTorch versions, TranscriptForge converts the recognized legacy Resemblyzer model to a temporary local weights file. This does not change saved voice profiles or require retraining.
 
 **Input file > Browse** opens the folder saved under **Setup > Live system audio recording**. If unavailable, it tries the scheduled recording folder, then your home folder.
 

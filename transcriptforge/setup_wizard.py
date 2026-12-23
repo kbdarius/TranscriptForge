@@ -325,6 +325,17 @@ RunCommand = Callable[[Sequence[str], Callable[[str], None]], tuple[int, str]]
 InstallEvent = Callable[[str, PackageSpec, object | None], None]
 
 
+def install_speaker_dependencies(command, run, on_line):
+    # Resemblyzer 0.1.4 requests the obsolete typing backport and source-only
+    # webrtcvad. Use Python's typing and the Windows wheel for the same module.
+    base = tuple(arg for arg in command[:-1] if arg != "--force-reinstall")
+    code, output = run((*base, "librosa>=0.9.1", "numpy>=1.20", "scipy>=1.2.1",
+                        "torch>=2.2", "webrtcvad-wheels>=2.0.14"), on_line)
+    if code:
+        return code, output
+    return run((*command[:-1], "--no-deps", "resemblyzer==0.1.4"), on_line)
+
+
 def run_install_sequence(
     packages: Sequence[PackageSpec],
     python_executable: str,
@@ -344,10 +355,12 @@ def run_install_sequence(
         )
         emit("started", spec, None)
         try:
-            return_code, output = run_command(
-                command,
-                lambda line: emit("output", spec, line),
-            )
+            def report(line):
+                emit("output", spec, line)
+            if key == "resemblyzer" and sys.platform == "win32":
+                return_code, output = install_speaker_dependencies(command, run_command, report)
+            else:
+                return_code, output = run_command(command, report)
         except OSError as exc:
             return_code = None
             output = str(exc)
@@ -357,6 +370,42 @@ def run_install_sequence(
         results.append(result)
         emit("result", spec, result)
     return tuple(results)
+
+
+_ENCODER_CHECK = "import webrtcvad; webrtcvad.Vad(); from transcriptforge.speakers import _load_encoder; _load_encoder(); print('Speaker encoder model: ready')"
+_FEATURE_CHECKS = {
+    "resemblyzer": _ENCODER_CHECK,
+    "pywin32": "import win32com.client, win32timezone, win32crypt, pythoncom",
+    "imageio-ffmpeg": "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_version())",
+    "pillow": "from PIL import Image; import io; Image.new('RGB', (1, 1)).save(io.BytesIO(), 'PNG')",
+}
+
+
+def prepare_build_environment():
+    specs = load_package_specs()
+    pip = (sys.executable, "-m", "pip", "install", "--disable-pip-version-check")
+    subprocess.run([*pip, "pyinstaller>=6", *(s.requirement for s in specs if s.import_name != "resemblyzer")],
+                   check=True)
+    code, output = install_speaker_dependencies((*pip, "resemblyzer"), run_command, print)
+    if code:
+        raise SystemExit(output)
+    code, output = run_command([sys.executable, "-m", "pip", "check"])
+    # Only these two legacy metadata declarations are replaced above.
+    conflicts = [line for line in output.splitlines() if not re.fullmatch(
+        r"resemblyzer 0\.1\.4 requires (typing|webrtcvad), which is not installed\.", line, re.I)]
+    if code and (conflicts or not output.strip()):
+        raise SystemExit(output or "pip check failed")
+    check_build_environment()
+
+
+def check_build_environment():
+    """Validate all packaged features with the same probes used by guided setup."""
+    for spec in load_package_specs():
+        print(f"Checking {spec.distribution}...", flush=True)
+        results = run_import_check_sequence([spec], sys.executable, run_command, lambda *_: None)
+        for result in results:
+            if not result.succeeded:
+                raise SystemExit(f"{spec.distribution} failed its runtime check:\n{result.output}")
 
 
 def run_import_check_sequence(
@@ -372,7 +421,8 @@ def run_import_check_sequence(
         command = (
             python_executable,
             "-c",
-            f"import importlib; importlib.import_module({spec.import_name!r})",
+            _FEATURE_CHECKS.get(normalize_distribution_name(spec.distribution),
+                                f"import importlib; importlib.import_module({spec.import_name!r})"),
         )
         emit("verify_started", spec, None)
         try:
@@ -1170,7 +1220,7 @@ class SetupWizard(tk.Tk):
         else:
             self._encoder_was_available = False
             if installed_version("resemblyzer") is not None:
-                self.encoder_status.set("Resemblyzer import failed; repair it on the Dependencies stage.")
+                self.encoder_status.set("Speaker encoder check failed; repair it on the Dependencies stage.")
             else:
                 self.encoder_status.set("Resemblyzer is not installed; speaker identification will remain unavailable.")
             self.encoder_check.configure(state="disabled")
@@ -1222,7 +1272,7 @@ class SetupWizard(tk.Tk):
                     (
                         self.python_executable,
                         "-c",
-                        "from resemblyzer import VoiceEncoder; VoiceEncoder(device='cpu'); print('Speaker encoder model: ready')",
+                        _ENCODER_CHECK,
                     ),
                     False,
                 )
@@ -1373,6 +1423,9 @@ class SetupWizard(tk.Tk):
             if result.succeeded:
                 self.import_failures.pop(key, None)
                 self.verified_packages.add(key)
+                if key == "resemblyzer":
+                    self.model_states["speaker-encoder"] = "Ready"
+                    self.model_failures.pop("speaker-encoder", None)
                 version = installed_version(spec.distribution)
                 self.package_states[key] = f"Verified {version}" if version else "Import verified"
                 self._append_activity(f"Import verified for {spec.distribution}.")
@@ -1384,7 +1437,7 @@ class SetupWizard(tk.Tk):
                     required=spec.required,
                     command=result.command,
                     output=result.output,
-                    summary=f"Package is installed, but its import failed: {issue.summary}",
+                    summary=f"Package is installed, but its runtime check failed: {issue.summary}",
                 )
                 self.import_failures[key] = issue
                 self.verified_packages.discard(key)

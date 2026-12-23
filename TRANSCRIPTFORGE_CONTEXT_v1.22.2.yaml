@@ -7,17 +7,17 @@ metadata:
   classification_evidence:
     - "The repository contains a maintained Python application package, a CLI, requirements, Windows setup scripts, and unit tests."
     - "The repository also contains user documentation, an installation guide, a current-state report, a feasibility plan, and a project proposal."
-  version: "1.22.1"
+  version: "1.22.2"
   status: "current"
   created_date: "2026-09-25"
   last_updated: "2026-12-23"
   target_root: 'D:\OneDrive\OneDrive - stryten.com\Code\Other\TOOLS\TranscriptForge'
-  context_file: "TRANSCRIPTFORGE_CONTEXT_v1.22.1.yaml"
+  context_file: "TRANSCRIPTFORGE_CONTEXT_v1.22.2.yaml"
   source_snapshot:
     type: "inventory_snapshot"
-    value: "Updated 2026-12-23 from the working tree at application version 0.38.4; Input file Browse opens the saved live recording folder first, then the scheduled folder or home if unavailable."
+    value: "Updated 2026-12-23 from the working tree at application version 0.38.5; The legacy Resemblyzer checkpoint is converted in a temporary directory only after verifying the exact model SHA-256. Saved profiles are unchanged. Input file Browse opens the saved live recording folder first, then the scheduled folder or home if unavailable."
   coverage_limits:
-    - "This snapshot documents the working tree at application version 0.38.4; verify claims against current source and tests after later changes."
+    - "This snapshot documents the working tree at application version 0.38.5; verify claims against current source and tests after later changes."
     - "Live screenshot capture records the saved-audio timeline, excluding paused intervals. Windows multi-display selection and display switching were not exercised during this source and unit-test update."
     - "Window recovery is tested with native Windows/Tk windows and simulated unavailable monitor positions. The original intermittent taskbar failure and physical display unplugging were not reproduced."
     - "GitHub Copilot availability depends on local SDK installation, Copilot CLI sign-in, plan allowance, network access, model rollout, and organization policy."
@@ -73,6 +73,7 @@ project_components:
       - "Manual relaunch restores the existing Windows window and active dialog without restarting jobs. Startup, map, and focus events repair misplaced Tk windows; intentional minimization and background-scan focus behavior are preserved."
 
   - name: "Guided Windows setup"
+    runtime_checks: "Guided setup and EXE builds check speaker model loading, FFmpeg, PNG and Windows integration. The build creates its own environment and installs dependencies; Windows uses webrtcvad-wheels and built-in typing for Resemblyzer 0.1.4."
     path: "transcriptforge/setup_wizard.py"
     purpose: "Checks setup prerequisites, shows required and optional packages, installs packages and selected models independently in the background, and creates IT support reports."
     critical: true
@@ -341,7 +342,7 @@ file_structure:
   key_paths:
     - path: "AGENTS.md"
       purpose: "Repository-specific versioning, test, documentation, and context-maintenance instructions."
-    - path: "TRANSCRIPTFORGE_CONTEXT_v1.22.1.yaml"
+    - path: "TRANSCRIPTFORGE_CONTEXT_v1.22.2.yaml"
       purpose: "Versioned project map, source routing, workflows, dependencies, and constraints."
     - path: "transcriptforge/app_resources.py"
       purpose: "Locates the application icon in source runs, PyInstaller bundles, and installed Windows builds."
@@ -410,7 +411,7 @@ source_of_truth:
     - path: "DOC/SPEAKER_RECOGNITION_CURRENT_STATE.md"
       supports: "Speaker-recognition status and documented limitations, checked against source and tests."
   derived:
-    - path: "TRANSCRIPTFORGE_CONTEXT_v1.22.1.yaml"
+    - path: "TRANSCRIPTFORGE_CONTEXT_v1.22.2.yaml"
       derived_from:
         - "AGENTS.md"
         - "README.md"
@@ -951,7 +952,7 @@ ai_navigation:
     - step: 2
       action: "Use this context file to route the task to relevant sources."
       sources:
-        - "TRANSCRIPTFORGE_CONTEXT_v1.22.1.yaml"
+        - "TRANSCRIPTFORGE_CONTEXT_v1.22.2.yaml"
     - step: 3
       action: "Verify current behavior against implementation and relevant tests; consult user documentation for supported workflows."
       sources:

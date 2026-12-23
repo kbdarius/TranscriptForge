@@ -19,11 +19,23 @@ function Assert-TranscriptForgeClosed {
 Assert-TranscriptForgeClosed
 if (!$InstallOnly) {
     Write-Host "Building $name..."
-    if (Test-Path -LiteralPath '.build-venv\Scripts\python.exe') {
-        & '.\.build-venv\Scripts\python.exe' -m PyInstaller --noconfirm TranscriptForge.spec
-    } else {
-        & py.exe -3 -m PyInstaller --noconfirm TranscriptForge.spec
+    $python = Join-Path $PSScriptRoot '.build-venv\Scripts\python.exe'
+    if (!(Test-Path -LiteralPath $python)) {
+        if (Get-Command py.exe -ErrorAction SilentlyContinue) {
+            & py.exe -3.11 -m venv .build-venv
+            if ($LASTEXITCODE -ne 0) { & py.exe -3 -m venv .build-venv }
+        } elseif (Get-Command python.exe -ErrorAction SilentlyContinue) {
+            & python.exe -m venv .build-venv
+        } else {
+            throw 'Run Setup_TranscriptForge.bat to install Python, then retry.'
+        }
+        if ($LASTEXITCODE -ne 0) { throw 'Could not create the Python build environment.' }
     }
+    & $python -c "import sys, tkinter; sys.exit(0 if sys.version_info >= (3,11) and sys.prefix != sys.base_prefix else 1)"
+    if ($LASTEXITCODE -ne 0) { throw 'The build environment needs Python 3.11 or newer with Tkinter.' }
+    & $python -c "from transcriptforge.setup_wizard import prepare_build_environment; prepare_build_environment()"
+    if ($LASTEXITCODE -ne 0) { throw 'Runtime check failed. Installed app unchanged.' }
+    & $python -m PyInstaller --noconfirm TranscriptForge.spec
     if ($LASTEXITCODE -ne 0) { throw 'Build failed. Installation unchanged.' }
 }
 if (!(Test-Path -LiteralPath $built -PathType Leaf)) { throw "Missing build: $built" }

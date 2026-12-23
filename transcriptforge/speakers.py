@@ -7,6 +7,8 @@ workflow is dependency-light so it remains testable without that model.
 
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import math
 import os
@@ -736,13 +738,30 @@ def remove_review_sample(analysis: SpeakerAnalysis, cluster: SpeakerCluster, ind
     return removed
 
 
+# Only this exact Resemblyzer distribution checkpoint may use legacy loading.
+_LEGACY_ENCODER_SHA256 = "39373b86598fa3da9fcddee6142382efe09777e8d37dc9c0561f41f0070f134e"
+
+
 def _load_encoder():
     try:
+        import resemblyzer
         from resemblyzer import VoiceEncoder
     except ImportError as exc:
         raise RuntimeError("Speaker identification requires the resemblyzer package. Install requirements.txt first.") from exc
     try:
-        return VoiceEncoder(device="cpu")
+        weights = Path(resemblyzer.__file__).with_name("pretrained.pt")
+        raw = weights.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != _LEGACY_ENCODER_SHA256:
+            return VoiceEncoder(device="cpu")
+
+        # New PyTorch versions reject pre-zip checkpoints in weights-only mode.
+        # Convert the verified bytes, never a reopened or user-selected file.
+        import torch
+        state = torch.load(io.BytesIO(raw), map_location="cpu", weights_only=False)["model_state"]
+        with tempfile.TemporaryDirectory(prefix="transcriptforge-encoder-") as directory:
+            converted = Path(directory) / "encoder.pt"
+            torch.save({"model_state": state}, converted)
+            return VoiceEncoder(device="cpu", weights_fpath=converted)
     except Exception as exc:
         raise RuntimeError(f"Could not load the local speaker encoder: {exc}") from exc
 
