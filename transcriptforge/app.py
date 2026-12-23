@@ -1164,8 +1164,13 @@ class App(tk.Tk):
         table.bind("<<TreeviewSelect>>", show_selection)
         buttons = ttk.Frame(dialog); buttons.pack(fill="x", padx=12, pady=(0, 10)); ttk.Button(buttons, text="Open transcript", command=open_selected_transcript).pack(side="left"); ttk.Button(buttons, text="Open folder", command=open_selected_folder).pack(side="left", padx=6); ttk.Button(buttons, text="Unignore / requeue", command=unignore_selected).pack(side="left", padx=6); ttk.Button(buttons, text="Close", command=dialog.destroy).pack(side="right")
     def _browse_input(self):
-        configured = Path(self.recording_settings.folder).expanduser() if self.recording_settings.folder else None
-        initialdir = configured if configured and configured.is_dir() else Path.home()
+        initialdir = Path.home()
+        for folder in (self.live_recording_settings.folder, self.recording_settings.folder):
+            if folder:
+                candidate = Path(folder).expanduser()
+                if candidate.is_dir():
+                    initialdir = candidate
+                    break
         path = filedialog.askopenfilename(title=self._window_title("Choose input file"), initialdir=str(initialdir), filetypes=[("Media", " ".join(f"*{x}" for x in SUPPORTED_EXTENSIONS)), ("All files", "*.*")])
         if path: self.input_var.set(path); p = Path(path); self.folder_var.set(str(p.parent)); self.filename_var.set(sanitize_output_filename(p.stem + ".md")); self.transcribe_button.configure(state="normal")
     def _validate_saved_recording_folder(self):
