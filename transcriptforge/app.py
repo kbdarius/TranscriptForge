@@ -17,6 +17,7 @@ from tkinter import filedialog, messagebox, ttk
 if sys.stdout is None: sys.stdout = open(os.devnull, "w")
 if sys.stderr is None: sys.stderr = open(os.devnull, "w")
 
+from .project_context import choose_context, folder_key
 from .chatgpt_auth import ChatGPTAuthenticator
 from .chatgpt_provider import ChatGPTSummaryClient, DEFAULT_MODEL_ID
 from .controller import CHATGPT_PROVIDER, GITHUB_COPILOT_PROVIDER, TranscriptionController
@@ -123,6 +124,40 @@ class App(tk.Tk):
         return entry
     def _folder_row(self, parent, row):
         ttk.Label(parent, text="Output folder").grid(row=row, column=0, sticky="w", pady=5); self.folder_combo = ttk.Combobox(parent, textvariable=self.folder_var, values=self.output_history.locations, state="normal"); self.folder_combo.grid(row=row, column=1, sticky="ew", pady=5); button = ttk.Button(parent, text="Browse", command=self._browse_folder); button.grid(row=row, column=2, padx=5); self._job_controls.append(button)
+
+        self.folder_combo.bind("<<ComboboxSelected>>", lambda _: self._choose_summary(force=True))
+        self.summary_button = ttk.Button(parent, text="Summary...", command=lambda: self._choose_summary(force=True))
+        self.summary_button.grid(row=row, column=3, padx=4)
+        self._job_controls.append(self.summary_button)
+        def update_summary_button(*_):
+            available = self._ai_summary_features_are_enabled() and self.generate_copilot_summary.get()
+            if not available:
+                self._job_summary = None
+            self.summary_button.configure(state="normal" if available and not self.folder_combo.instate(["disabled"]) else "disabled")
+        self.generate_copilot_summary.trace_add("write", update_summary_button)
+        self.ai_summary_features_enabled.trace_add("write", update_summary_button)
+        update_summary_button()
+
+    def _choose_summary(self, force=False):
+        if not self._ai_summary_features_are_enabled() or not self.generate_copilot_summary.get():
+            self._job_summary = None
+            return False, ""
+        folder = Path(self.folder_var.get()).expanduser()
+        key = (folder_key(folder), self.summary_provider_var.get(), self.copilot_model_var.get(),
+               self.input_var.get())
+        if force or not self._job_summary or self._job_summary[0] != key:
+            title = getattr(self.selected_outlook_meeting, "subject", "") or Path(self.filename_var.get()).stem
+            choice = choose_context(self, folder, title)
+            if choice is None:
+                return None
+            self._job_summary = key, choice
+        include, text = self._job_summary[1]
+        context = self.summary_project_context_var.get()
+        if text:
+            context += "\n\nProject YAML excerpt (background only, not meeting evidence):\n" + text
+        return include, context
+
+    _job_summary = None
 
     def _outlook_date_button_text(self):
         return f"📅 {self.outlook_meeting_date:%Y-%m-%d}"
@@ -643,7 +678,7 @@ class App(tk.Tk):
         summary_checkbox.pack(anchor="w")
         summary_info_label = ttk.Label(
             frame,
-            text="When enabled, the meeting title, speaker names, and bounded transcript text are sent to the selected provider. Audio, file paths, and voice profiles stay local.",
+            text="When enabled, the meeting title, speaker names, and bounded transcript text are sent to the selected provider. Review optional YAML excerpts before sending. Audio and voice profiles stay local.",
             wraplength=560,
         )
         summary_info_label.pack(anchor="w", pady=(6, 10))
@@ -1418,7 +1453,10 @@ class App(tk.Tk):
         else:
             self._write_log("No recording folder selected. Use Browse when choosing an input file.")
     def _browse_folder(self):
-        path = filedialog.askdirectory(title=self._window_title("Choose output folder")); self.folder_var.set(path) if path else None
+        path = filedialog.askdirectory(title=self._window_title("Choose output folder"))
+        if path:
+            self.folder_var.set(path)
+            self._choose_summary(force=True)
 
     def _toggle_live_recording(self):
         if self.live_recorder is not None:
@@ -1812,13 +1850,16 @@ class App(tk.Tk):
         identify_speakers = self.identify_speakers.get() or meeting is not None or max_speakers is not None
         if identify_speakers and not self.identify_speakers.get():
             self._write_log("Speaker identification is enabled for this recording because a meeting or speaker limit was selected.")
+        summary = self._choose_summary()
+        if summary is None:
+            return
         self.active_source = source; self.active_output = output; self.active_meeting = meeting; self._recent_speaker_names = []; self.controller = TranscriptionController(lambda k, v: self.events.put((k, v)), self._summary_client); self._set_job_fields_enabled(False); self.transcribe_button.configure(state="disabled"); self.new_button.configure(state="disabled"); self.append_button.configure(state="disabled"); self.cancel_button.configure(state="normal", text="Cancel waiting" if self._cloud_wait_requested else "Cancel"); self.progress["value"] = 0; self._write_log("Starting local transcription...")
         if self._cloud_wait_requested:
             self.cancel_button.focus_set()
         screenshots = self._screenshots_for_recording if self._screenshot_source_path == source.resolve() else ()
         if self._screenshots_for_recording and not screenshots:
             self._write_log("Saved screenshots were not attached because the selected input is not the recording they were captured with.")
-        self.controller.start(source, output, self.model_var.get(), self.language_var.get(), self.retain.get(), self.include_timestamps.get(), identify_speakers, self.rename_source.get(), self.rename_overwrite, expected_speakers, max_speakers, meeting is not None, self.generate_copilot_summary.get(), self.summary_project_context_var.get(), meeting.subject if meeting is not None else "", self.copilot_model_var.get(), self.summary_provider_var.get(), screenshots=screenshots, summary_features_enabled=self._ai_summary_features_are_enabled())
+        self.controller.start(source, output, self.model_var.get(), self.language_var.get(), self.retain.get(), self.include_timestamps.get(), identify_speakers, self.rename_source.get(), self.rename_overwrite, expected_speakers, max_speakers, meeting is not None, summary[0], summary[1], meeting.subject if meeting is not None else "", self.copilot_model_var.get(), self.summary_provider_var.get(), screenshots=screenshots, summary_features_enabled=self._ai_summary_features_are_enabled())
 
     def _confirm_cloud_source(self, source: Path) -> bool:
         self._cloud_wait_requested = False
@@ -1867,6 +1908,10 @@ class App(tk.Tk):
             if not messagebox.askyesno(self._window_title("Replace existing media?"), f"Replace the existing media file?\n\n{rename_target}"):
                 return
             rename_overwrite = True
+        summary = self._choose_summary()
+        if summary is None:
+            return
+        self.controller.pending_summary = summary
         self.active_source = source; self.active_output = output; self.awaiting_transcription = False; self._set_job_fields_enabled(False); self.transcribe_button.configure(state="disabled", text="Transcribe"); self.status_var.set("Starting transcription..."); self.controller.set_output(output, self.rename_source.get(), rename_overwrite); self.controller.continue_transcription()
     def _speaker_shortlist(self):
         return [" ".join(value.strip().split()) for value in self.expected_speakers_var.get().replace(";", ",").split(",") if value.strip()]
@@ -2396,6 +2441,8 @@ class App(tk.Tk):
         for control in self._job_controls:
             if (include_setup or control is not self.setup_button) and (include_input or control is not self.input_browse_button):
                 control.configure(state=("readonly" if enabled and control in {self.meeting_combo, self.model_combo} else state))
+        if enabled and hasattr(self, "summary_button") and not (self._ai_summary_features_are_enabled() and self.generate_copilot_summary.get()):
+            self.summary_button.configure(state="disabled")
         if enabled and (
             getattr(self, "awaiting_transcription", False)
             or self._pending_live_transcription
@@ -2403,6 +2450,7 @@ class App(tk.Tk):
             self.record_button.configure(state="disabled")
         self._update_screenshot_controls()
     def _reset(self):
+        self._job_summary = None
         self.awaiting_transcription = False
         self._set_job_fields_enabled(True)
         self._set_live_recording_state("idle")
@@ -2432,6 +2480,7 @@ class App(tk.Tk):
             except OSError as exc:
                 self._write_log(f"Could not update recording history: {exc}")
     def _new_transcription(self):
+        self._job_summary = None
         self.input_var.set(""); self.folder_var.set(""); self.filename_var.set(""); self._screenshots_for_recording = []; self._screenshot_source_path = None; self.meeting_var.set("Select a meeting (optional)" if self.outlook_meetings else self._no_outlook_meetings_text()); self.selected_outlook_meeting = None; self.active_meeting = None; self.model_var.set("small.en"); self.language_var.set("en"); self.expected_speakers_var.set(""); self.retain.set(False); self.include_timestamps.set(True); self.open_after.set(True); self.identify_speakers.set(False); self.rename_source.set(True); self.awaiting_transcription = False; self.progress["value"] = 0; self.status_var.set("Select an audio or video file."); self.log.configure(state="normal"); self.log.delete("1.0", "end"); self.log.configure(state="disabled"); self.transcribe_button.configure(state="disabled", text="Transcribe"); self.append_button.configure(state="disabled")
     def _append_content(self):
         path = getattr(self, "active_output", None)

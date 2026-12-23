@@ -45,6 +45,8 @@ class TranscriptionController:
         self.recheck_speakers = recheck
         self.review_event.set()
     def set_output(self, output: Path, rename_source=True, overwrite_media=False): self.pending_output = output; self.pending_rename_source = rename_source; self.pending_overwrite_media = overwrite_media
+    pending_summary = None
+
     def continue_transcription(self): self.transcription_ready_event.set()
     def _generate_summary(self, segments, project_context, meeting_title, model_id=MODEL_ID, provider=GITHUB_COPILOT_PROVIDER):
         provider_name = "ChatGPT" if provider == CHATGPT_PROVIDER else "GitHub Copilot"
@@ -76,6 +78,7 @@ class TranscriptionController:
         finally:
             self.summary_client = None
     def start(self, source: Path, output: Path, model_name: str, language="en", retain_wav=False, include_timestamps=True, identify_speakers=False, rename_source=True, overwrite_media=False, expected_speakers=None, max_speakers=None, meeting_selected=False, generate_summary=False, summary_project_context=DEFAULT_PROJECT_CONTEXT, meeting_title="", summary_model_id=MODEL_ID, summary_provider=GITHUB_COPILOT_PROVIDER, screenshots=(), summary_features_enabled=True):
+        self.pending_summary = None
         self.cancel_event.clear(); self.review_event.clear(); self.transcription_ready_event.clear(); self.pending_output = output; self.pending_rename_source = rename_source; self.pending_overwrite_media = overwrite_media; self.speaker_names = {}; self.speaker_learning = {}; self.thread = threading.Thread(target=self._run, args=(source, output, model_name, language, retain_wav, include_timestamps, identify_speakers, rename_source, overwrite_media, expected_speakers, max_speakers, meeting_selected, generate_summary, summary_project_context, meeting_title, summary_model_id, summary_provider, tuple(screenshots), summary_features_enabled), daemon=True); self.thread.start()
     def _emit(self, kind, value=None): self.callback(kind, value)
 
@@ -165,6 +168,8 @@ class TranscriptionController:
                         output = self.pending_output or output
                         rename_source = self.pending_rename_source
                         overwrite_media = self.pending_overwrite_media
+                        if self.pending_summary is not None:
+                            generate_summary, summary_project_context = self.pending_summary
                     else:
                         self._emit("log", "No distinct voice samples were found; continuing without speaker labels.")
                 self._emit("status", "Loading local Whisper model")
