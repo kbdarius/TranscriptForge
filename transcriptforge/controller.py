@@ -3,6 +3,7 @@ import time
 from contextlib import ExitStack
 from pathlib import Path
 
+from . import cloud_transcription as cloud
 from .audio import read_wav
 from .chatgpt_provider import ChatGPTSummaryClient, DEFAULT_MODEL_ID
 from .copilot_summary import CopilotSummaryClient, DEFAULT_PROJECT_CONTEXT, MODEL_ID
@@ -144,11 +145,14 @@ class TranscriptionController:
 
     def _run(self, source, output, model_name, language, retain_wav, include_timestamps, identify_speakers, rename_source, overwrite_media, expected_speakers, max_speakers, meeting_selected, generate_summary, summary_project_context, meeting_title, summary_model_id, summary_provider, screenshots=(), summary_features_enabled=True):
         try:
+            if model_name == cloud.MODEL:
+                self._emit("status", "Checking GPT-Transcribe access")
+                cloud.check_access(cloud.api_key())
             if source_requires_download(source):
                 self._emit("log", "The recording is online-only. Waiting for OneDrive to download it; use Cancel to stop and try again later.")
                 wait_for_local_media(source, self.cancel_event, lambda value: self._emit("status", value))
                 self._emit("source_ready", source)
-                self._emit("status", "OneDrive download complete. Starting local transcription...")
+                self._emit("status", "OneDrive download complete. Starting transcription...")
                 self._emit("log", "OneDrive download complete. Continuing automatically.")
             with temporary_work_dir() as temp:
                 wav = decode_to_wav(source, Path(temp)); self._emit("status", "Decoded audio")
@@ -172,35 +176,43 @@ class TranscriptionController:
                             generate_summary, summary_project_context = self.pending_summary
                     else:
                         self._emit("log", "No distinct voice samples were found; continuing without speaker labels.")
-                self._emit("status", "Loading local Whisper model")
-                model = load_model(model_name, cache_dir())
-                if self.cancel_event.is_set():
-                    raise InterruptedError("Transcription cancelled")
-                self._emit("log", f"Whisper {model_name} loaded. Transcribing {len(samples) / rate:.0f} seconds of audio.")
-                self._emit("status", "Transcribing audio locally...")
-                started = time.monotonic()
-                last_update = -1
-
-                def check_decode(_module, _inputs):
-                    nonlocal last_update
-                    if self.cancel_event.is_set():
-                        raise InterruptedError("Transcription cancelled")
-                    elapsed = int(time.monotonic() - started)
-                    if elapsed != last_update:
-                        last_update = elapsed
-                        self._emit("status", f"Transcribing audio locally — {elapsed // 60}:{elapsed % 60:02d} elapsed")
-
-                # Whisper can spend minutes inside a single window. Check between
-                # tokens without changing its audio boundaries or timestamps.
-                with ExitStack() as hooks:
-                    for part in (getattr(model, "encoder", None), getattr(model, "decoder", None)):
-                        if part is not None:
-                            hooks.callback(part.register_forward_pre_hook(check_decode).remove)
-                    segments, stats = transcribe_samples(
-                        samples, rate, model, language, self.cancel_event,
-                        lambda x: self._emit("log", x),
+                if model_name == cloud.MODEL:
+                    self._emit("log", "Sending audio to GPT-Transcribe. Times are approximate chunk boundaries.")
+                    segments, stats = cloud.transcribe_cloud(
+                        samples, rate, analysis, self.speaker_names, language, self.cancel_event,
+                        lambda x: self._emit("status", x),
                         lambda x: self._emit("progress", .2 + x * .8 if identify_speakers else x),
                     )
+                else:
+                    self._emit("status", "Loading local Whisper model")
+                    model = load_model(model_name, cache_dir())
+                    if self.cancel_event.is_set():
+                        raise InterruptedError("Transcription cancelled")
+                    self._emit("log", f"Whisper {model_name} loaded. Transcribing {len(samples) / rate:.0f} seconds of audio.")
+                    self._emit("status", "Transcribing audio locally...")
+                    started = time.monotonic()
+                    last_update = -1
+
+                    def check_decode(_module, _inputs):
+                        nonlocal last_update
+                        if self.cancel_event.is_set():
+                            raise InterruptedError("Transcription cancelled")
+                        elapsed = int(time.monotonic() - started)
+                        if elapsed != last_update:
+                            last_update = elapsed
+                            self._emit("status", f"Transcribing audio locally — {elapsed // 60}:{elapsed % 60:02d} elapsed")
+
+                    # Whisper can spend minutes inside a single window. Check between
+                    # tokens without changing its audio boundaries or timestamps.
+                    with ExitStack() as hooks:
+                        for part in (getattr(model, "encoder", None), getattr(model, "decoder", None)):
+                            if part is not None:
+                                hooks.callback(part.register_forward_pre_hook(check_decode).remove)
+                        segments, stats = transcribe_samples(
+                            samples, rate, model, language, self.cancel_event,
+                            lambda x: self._emit("log", x),
+                            lambda x: self._emit("progress", .2 + x * .8 if identify_speakers else x),
+                        )
                 if self.cancel_event.is_set(): raise InterruptedError("Transcription cancelled")
                 if analysis and analysis.clusters:
                     apply_speaker_names(segments, analysis, self.speaker_names, save_profiles=False)

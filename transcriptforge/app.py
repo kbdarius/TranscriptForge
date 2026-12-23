@@ -17,6 +17,7 @@ from tkinter import filedialog, messagebox, ttk
 if sys.stdout is None: sys.stdout = open(os.devnull, "w")
 if sys.stderr is None: sys.stderr = open(os.devnull, "w")
 
+from . import cloud_transcription as cloud
 from .project_context import choose_context, folder_key
 from .chatgpt_auth import ChatGPTAuthenticator
 from .chatgpt_provider import ChatGPTSummaryClient, DEFAULT_MODEL_ID
@@ -51,6 +52,7 @@ class App(tk.Tk):
         super().__init__(); self.title(f"TranscriptForge v{__version__}"); self._set_application_icon(); self.geometry("950x680"); self.events = queue.Queue(); self.controller = None; self.speaker_review = None; self.speaker_review_analysis = None; self._recent_speaker_names = []; self.output_history = OutputLocationHistory(); self.recording_settings = RecordingFolderSettings(); self.meeting_output_settings = MeetingOutputSettings(); self.outlook_meetings = []; self.outlook_meeting_date = datetime.now().date(); self.selected_outlook_meeting = None; self.outlook_loading = True; self.outlook_ready = False; self._outlook_fetch_started = False
         self._scheduled_meeting_dialog = None; self._scheduled_meeting_combo = None; self._scheduled_meeting_var = None; self._scheduled_meeting_status = None; self._scheduled_speaker_limit_var = None; self._scheduled_meeting_user_selected = False; self._scheduled_meetings = []
         self.live_recording_settings = LiveRecordingFolderSettings()
+        self.transcription_engine = tk.StringVar(value=cloud.LOCAL)
         self.capture_area = None
         self._screenshots_for_recording = []; self._screenshot_counter = 0; self._screenshot_source_path = None; self._screenshot_announcement_token = 0
         self.content_provider_history = ContentProviderHistory()
@@ -77,7 +79,7 @@ class App(tk.Tk):
     def _build(self):
         root = ttk.Frame(self, padding=12); root.pack(fill="both", expand=True); root.columnconfigure(1, weight=1)
         self._meeting_row(root, 0); self.input_entry = self._row(root, 1, "Input file", self.input_var, self._browse_input); self._folder_row(root, 2); self.filename_entry = self._row(root, 3, "Output filename", self.filename_var, None)
-        ttk.Label(root, text="Whisper model").grid(row=4, column=0, sticky="w", pady=5); self.model_combo = ttk.Combobox(root, textvariable=self.model_var, values=MODEL_NAMES, state="readonly"); self.model_combo.grid(row=4, column=1, sticky="ew", pady=5); self.download_button = ttk.Button(root, text="Download model", command=self._download); self.download_button.grid(row=4, column=2, padx=5); self.setup_button = ttk.Button(root, text="⚙", width=3, command=self._open_setup); self.setup_button.grid(row=1, column=3, padx=(8, 0)); self._job_controls.extend([self.model_combo, self.download_button, self.setup_button])
+        ttk.Label(root, textvariable=self.transcription_engine).grid(row=4, column=0, sticky="w", pady=5); self.model_combo = ttk.Combobox(root, textvariable=self.model_var, values=MODEL_NAMES, state="readonly"); self.model_combo.grid(row=4, column=1, sticky="ew", pady=5); self.download_button = ttk.Button(root, text="Download model", command=self._download); self.download_button.grid(row=4, column=2, padx=5); self.setup_button = ttk.Button(root, text="⚙", width=3, command=self._open_setup); self.setup_button.grid(row=1, column=3, padx=(8, 0)); self._job_controls.extend([self.model_combo, self.download_button, self.setup_button])
         self.retain = tk.BooleanVar(); self.include_timestamps = tk.BooleanVar(value=True); self.open_after = tk.BooleanVar(value=True); self.identify_speakers = tk.BooleanVar(value=False); self.rename_source = tk.BooleanVar(value=True)
         self.progress = ttk.Progressbar(root, mode="determinate"); self.progress.grid(row=5, column=0, columnspan=4, sticky="ew", pady=8)
         status_row = ttk.Frame(root); status_row.grid(row=6, column=0, columnspan=4, sticky="ew"); status_row.columnconfigure(0, weight=1)
@@ -429,6 +431,8 @@ class App(tk.Tk):
 
     def _load_preferences(self):
         preferences = PreferencesSettings().values
+        if preferences.get("transcription_engine") == cloud.CLOUD:
+            self.transcription_engine.set(cloud.CLOUD)
         if isinstance(preferences.get("language"), str): self.language_var.set(preferences["language"])
         if preferences.get("whisper_model") in MODEL_NAMES: self.model_var.set(preferences["whisper_model"])
         if isinstance(preferences.get("expected_speakers"), str): self.expected_speakers_var.set(preferences["expected_speakers"])
@@ -447,7 +451,9 @@ class App(tk.Tk):
         if not self.ai_summary_features_enabled.get(): self.generate_copilot_summary.set(False)
 
     def _save_preferences(self):
-        PreferencesSettings().save(self._configuration_preferences())
+        values = self._configuration_preferences()
+        values["transcription_engine"] = self.transcription_engine.get()
+        PreferencesSettings().save(values)
     def _export_configuration(self):
         path = filedialog.asksaveasfilename(title=self._window_title("Export configuration"), defaultextension=".tfconfig", filetypes=[("TranscriptForge configuration", "*.tfconfig"), ("All files", "*.*")])
         if not path:
@@ -513,6 +519,15 @@ class App(tk.Tk):
             command=lambda: self._open_meeting_log_settings(dialog, meeting_log_button),
         )
         meeting_log_button.pack(side="left", padx=(6, 0))
+
+        def select_engine(engine):
+            self.transcription_engine.set(engine)
+            self._save_preferences()
+            self._update_model_button()
+
+        ttk.Button(feature_buttons, text="Transcription...", command=lambda: cloud.show_settings(
+            dialog, self.transcription_engine.get(), select_engine
+        )).pack(side="left", padx=6)
         live_recording = ttk.LabelFrame(frame, text="Live system audio recording", padding=8)
         live_recording.pack(fill="x", pady=(4, 8))
         ttk.Label(
@@ -1813,6 +1828,14 @@ class App(tk.Tk):
     def _update_model_button(self):
         if not hasattr(self, "download_button"):
             return
+        if self.transcription_engine.get() == cloud.CLOUD:
+            self.model_combo.configure(state="disabled")
+            self.model_combo.grid_remove()
+            self.download_button.configure(state="disabled", text="Cloud API")
+            return
+        self.model_combo.grid()
+        if not self._job_is_active():
+            self.model_combo.configure(state="readonly")
         installed = model_available(self.model_var.get())
         self.download_button.configure(text="Model installed" if installed else "Download model", state="disabled" if installed or self._job_is_active() else "normal")
     def _start(self, *, meeting_override=None, use_meeting_override=False, max_speakers=None):
@@ -1839,7 +1862,14 @@ class App(tk.Tk):
         if not self._confirm_cloud_source(source): return
         if output.resolve() == source.resolve(): return messagebox.showerror(self._window_title("Invalid output"), "The output must not overwrite the input.")
         if output.exists() and not messagebox.askyesno(self._window_title("Overwrite?"), f"Replace {output.name}?"): return
-        if not model_available(self.model_var.get()): return messagebox.showerror(self._window_title("Model unavailable"), "Download the selected model before transcribing.")
+        use_cloud = self.transcription_engine.get() == cloud.CLOUD
+        if use_cloud:
+            if not messagebox.askyesno(self._window_title("Send audio to OpenAI?"),
+                f"Transcribe {source.name} using GPT-Transcribe?\n\nAudio will be sent to OpenAI. API credits or charges apply. "
+                "Speaker analysis remains local. Timestamps are approximate.\n\nChoose No to stop and select Local Whisper in Setup.",
+                parent=self, default="no"):
+                return
+        elif not model_available(self.model_var.get()): return messagebox.showerror(self._window_title("Model unavailable"), "Download the selected model before transcribing.")
         if meeting is not None:
             self._remember_selected_meeting_output(meeting)
         rename_target = source.with_name(output.stem + source.suffix)
@@ -1853,13 +1883,13 @@ class App(tk.Tk):
         summary = self._choose_summary()
         if summary is None:
             return
-        self.active_source = source; self.active_output = output; self.active_meeting = meeting; self._recent_speaker_names = []; self.controller = TranscriptionController(lambda k, v: self.events.put((k, v)), self._summary_client); self._set_job_fields_enabled(False); self.transcribe_button.configure(state="disabled"); self.new_button.configure(state="disabled"); self.append_button.configure(state="disabled"); self.cancel_button.configure(state="normal", text="Cancel waiting" if self._cloud_wait_requested else "Cancel"); self.progress["value"] = 0; self._write_log("Starting local transcription...")
+        self.active_source = source; self.active_output = output; self.active_meeting = meeting; self._recent_speaker_names = []; self.controller = TranscriptionController(lambda k, v: self.events.put((k, v)), self._summary_client); self._set_job_fields_enabled(False); self.transcribe_button.configure(state="disabled"); self.new_button.configure(state="disabled"); self.append_button.configure(state="disabled"); self.cancel_button.configure(state="normal", text="Cancel waiting" if self._cloud_wait_requested else "Cancel"); self.progress["value"] = 0; self._write_log("Preparing GPT-Transcribe..." if use_cloud else "Starting local transcription...")
         if self._cloud_wait_requested:
             self.cancel_button.focus_set()
         screenshots = self._screenshots_for_recording if self._screenshot_source_path == source.resolve() else ()
         if self._screenshots_for_recording and not screenshots:
             self._write_log("Saved screenshots were not attached because the selected input is not the recording they were captured with.")
-        self.controller.start(source, output, self.model_var.get(), self.language_var.get(), self.retain.get(), self.include_timestamps.get(), identify_speakers, self.rename_source.get(), self.rename_overwrite, expected_speakers, max_speakers, meeting is not None, summary[0], summary[1], meeting.subject if meeting is not None else "", self.copilot_model_var.get(), self.summary_provider_var.get(), screenshots=screenshots, summary_features_enabled=self._ai_summary_features_are_enabled())
+        self.controller.start(source, output, cloud.MODEL if use_cloud else self.model_var.get(), self.language_var.get(), self.retain.get(), self.include_timestamps.get(), identify_speakers, self.rename_source.get(), self.rename_overwrite, expected_speakers, max_speakers, meeting is not None, summary[0], summary[1], meeting.subject if meeting is not None else "", self.copilot_model_var.get(), self.summary_provider_var.get(), screenshots=screenshots, summary_features_enabled=self._ai_summary_features_are_enabled())
 
     def _confirm_cloud_source(self, source: Path) -> bool:
         self._cloud_wait_requested = False

@@ -41,6 +41,8 @@ def render_markdown(source: Path, model: str, language: str, duration: float, se
     if summary.strip():
         lines.extend(["## Summary", "", summary.strip(), ""])
     lines.extend([f"**Generated:** {datetime.now().astimezone().strftime('%Y-%m-%d %H:%M:%S %Z')}  ", f"**Source:** `{source}`  ", f"**Model:** `{model}`  ", f"**Language:** `{language}`  ", f"**Duration:** `{timestamp(duration)}`", ""])
+    if model == "gpt-transcribe" and include_timestamps:
+        lines.extend(["*Times are approximate audio ranges, not exact speech boundaries.*", ""])
     if screenshots:
         lines.extend(["## Screenshots", ""])
         for image_path, seconds in screenshots:
