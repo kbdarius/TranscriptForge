@@ -67,7 +67,9 @@ class ChatGPTAuthStore:
             import win32crypt
         except ImportError as exc:
             raise RuntimeError("ChatGPT sign-in storage requires Windows DPAPI (pywin32).") from exc
-        return win32crypt.CryptProtectData(value, "TranscriptForge ChatGPT credentials", None, None, None, 0)[1]
+        # pywin32 returns the encrypted blob directly (bytes), unlike
+        # CryptUnprotectData, which returns (description, decrypted_bytes).
+        return win32crypt.CryptProtectData(value, "TranscriptForge ChatGPT credentials", None, None, None, 0)
 
     @staticmethod
     def _unprotect(value: bytes) -> bytes:

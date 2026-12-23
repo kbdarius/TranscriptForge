@@ -635,7 +635,7 @@ class App(tk.Tk):
         summary_info_label.pack(anchor="w", pady=(6, 10))
         provider_label = ttk.Label(frame, text="AI provider")
         provider_label.pack(anchor="w")
-        provider_labels = {GITHUB_COPILOT_PROVIDER: "GitHub Copilot", CHATGPT_PROVIDER: "ChatGPT"}
+        provider_labels = {GITHUB_COPILOT_PROVIDER: "GitHub Copilot", CHATGPT_PROVIDER: "OpenAI ChatGPT subscription"}
         provider_display_var = tk.StringVar(value=provider_labels.get(self.summary_provider_var.get(), "GitHub Copilot"))
         self.copilot_provider_combo = ttk.Combobox(frame, textvariable=provider_display_var, values=tuple(provider_labels.values()), state="readonly", width=42)
         self.copilot_provider_combo.pack(fill="x", pady=(2, 8))
@@ -673,19 +673,19 @@ class App(tk.Tk):
         self.copilot_model_combo.bind("<<ComboboxSelected>>", self._select_copilot_model)
         self.copilot_scan_button = ttk.Button(
             model_row,
-            text="Scan available models",
+            text="Refresh available models",
             command=lambda: self._scan_copilot_models(dialog),
         )
         self.copilot_scan_button.pack(side="left", padx=(8, 0))
         self.copilot_connect_button = ttk.Button(
             frame,
-            text="Continue with ChatGPT",
+            text="Sign in with ChatGPT subscription",
             command=lambda: self._connect_chatgpt(dialog),
         )
         self.copilot_connect_button.pack(anchor="w", pady=(2, 6))
         provider_info_label = ttk.Label(
             frame,
-            text="GitHub accounts come from the GitHub CLI (`gh auth status`), not directly from VS Code sign-ins. Sign in each account with `gh auth login` before refreshing. Scan sends no transcript. ChatGPT requires a one-time browser authorization.",
+            text="GitHub accounts come from the GitHub CLI (`gh auth status`), not directly from VS Code sign-ins. Sign in each account with `gh auth login` before refreshing. Refresh sends no transcript. ChatGPT uses eligible ChatGPT subscription access after browser sign-in; no OpenAI API key is needed.",
             wraplength=560,
         )
         provider_info_label.pack(anchor="w", pady=(0, 10))
@@ -787,14 +787,14 @@ class App(tk.Tk):
     def _select_summary_provider(self, label):
         if not self._ai_summary_features_are_enabled():
             return
-        provider = CHATGPT_PROVIDER if label == "ChatGPT" else GITHUB_COPILOT_PROVIDER
+        provider = CHATGPT_PROVIDER if label == "OpenAI ChatGPT subscription" else GITHUB_COPILOT_PROVIDER
         self.summary_model_ids[self.summary_provider_var.get()] = self.copilot_model_var.get().strip()
         self.summary_provider_var.set(provider)
         model_id = self.summary_model_ids.get(provider, MODEL_ID if provider == GITHUB_COPILOT_PROVIDER else DEFAULT_MODEL_ID)
         self.copilot_model_var.set(model_id)
         self.copilot_model_display_var.set(MODEL_NAME if provider == GITHUB_COPILOT_PROVIDER and model_id == MODEL_ID else model_id)
         self.copilot_model_ids_by_label = {self.copilot_model_display_var.get(): model_id}
-        self._set_copilot_status(f"Selected {('ChatGPT' if provider == CHATGPT_PROVIDER else 'GitHub Copilot')}. Scan available models to refresh the list.")
+        self._set_copilot_status(f"Selected {('OpenAI ChatGPT subscription' if provider == CHATGPT_PROVIDER else 'GitHub Copilot')}. Use Refresh available models to load models available to this account.")
         self._update_summary_provider_controls()
 
     def _update_summary_provider_controls(self):

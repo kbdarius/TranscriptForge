@@ -442,6 +442,27 @@ class CopilotPreferenceTests(unittest.TestCase):
         self.assertEqual(app.copilot_model_var.get(), "gpt-test")
         self.assertIn("GPT Test", app.copilot_status_var.get())
 
+    def test_openai_subscription_provider_is_selectable_and_prompts_model_refresh(self):
+        app = SimpleNamespace(
+            ai_summary_features_enabled=_FakeVariable(True),
+            summary_model_ids={"github_copilot": "copilot-model", "chatgpt": "gpt-4o-mini"},
+            summary_provider_var=_FakeVariable("github_copilot"),
+            copilot_model_var=_FakeVariable("copilot-model"),
+            copilot_model_display_var=_FakeVariable("Copilot model"),
+            copilot_model_ids_by_label={},
+            copilot_status_var=_FakeVariable(),
+            _update_summary_provider_controls=Mock(),
+        )
+        app._ai_summary_features_are_enabled = MethodType(App._ai_summary_features_are_enabled, app)
+        app._set_copilot_status = lambda message, **_kwargs: app.copilot_status_var.set(message)
+
+        App._select_summary_provider(app, "OpenAI ChatGPT subscription")
+
+        self.assertEqual(app.summary_provider_var.get(), "chatgpt")
+        self.assertEqual(app.copilot_model_var.get(), "gpt-4o-mini")
+        self.assertIn("Refresh available models", app.copilot_status_var.get())
+        app._update_summary_provider_controls.assert_called_once_with()
+
     @patch("transcriptforge.app.messagebox.showinfo")
     def test_stale_connection_result_is_ignored_after_dialog_closes(self, showinfo):
         app = SimpleNamespace(
