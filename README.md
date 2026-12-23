@@ -2,7 +2,11 @@
 
 TranscriptForge is a local-first Windows desktop application for turning an audio or video file into a timestamped Markdown transcript. Audio is decoded locally with the FFmpeg executable supplied by `imageio-ffmpeg`, then passed to local Whisper as NumPy samples. Audio is never uploaded. Transcript text remains local unless an optional GitHub Copilot or ChatGPT summary is explicitly enabled.
 
-Current version: `0.38.2`.
+Current version: `0.38.3`.
+
+The desktop window and taskbar use the TranscriptForge application icon, including in the packaged Windows executable.
+
+To update the Windows app from this checkout, close TranscriptForge and double-click [Build_Install_TranscriptForge.bat](Build_Install_TranscriptForge.bat). It uses the local build environment (`.build-venv`, or Python 3 via `py` with the app dependencies and PyInstaller installed). It builds the current version, installs it under `%LOCALAPPDATA%\Programs\TranscriptForge`, and opens it. Only after the new window responds does it refresh the Start Menu shortcut and recycle older installed EXEs and their shortcuts. It leaves recordings, settings and speaker training alone.
 
 For a new Windows PC, run [Setup_TranscriptForge.bat](Setup_TranscriptForge.bat) once before launching the application. It opens a guided setup wizard that lists required and optional dependencies, installs packages in the background, continues after individual failures, and provides a copyable or saveable IT report with the Python executable and download hosts involved. See the [installation guide](DOC/INSTALLATION.md) for the complete dependency list, model setup, and restricted-PC troubleshooting. The [documentation index](DOC/README.md) links the project proposal, current speaker-recognition behavior, and feasibility plan. The optional local Outlook calendar selector requires Outlook Classic on that PC.
 

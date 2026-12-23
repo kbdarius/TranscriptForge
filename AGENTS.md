@@ -22,10 +22,11 @@
 - Follow the repository's commit-message convention and include the required `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>` trailer.
 - Never amend an existing commit, force-push, or skip hooks or signing. If the upstream is unavailable, the push is rejected, or a conflict or repository policy blocks publishing, stop and report the blocker without claiming success.
 - After pushing, verify that the task commit is on the configured GitHub upstream and report its commit hash.
+- After each verified push of an app update on this PC, use Build_Install_TranscriptForge.bat to install and open the new version. Confirm the versioned window and shortcut, and recycle obsolete installed releases. Never interrupt an active job.
 
 ## Project context
 
-- Use `TRANSCRIPTFORGE_CONTEXT_v1.18.0.yaml` as the current versioned project context map.
+- Use `TRANSCRIPTFORGE_CONTEXT_v1.22.0.yaml` as the current versioned project context map.
 - Update the context file in the same change whenever adding a feature or changing an existing feature or user-facing workflow.
 - Bump the context file's semantic version for context updates and update this reference in the same change whenever its versioned filename changes.
 - Sanitize the desktop GUI's generated and user-entered output filename field before creating a file. Replace `/` and other Windows-invalid filename characters with `-`; do not alter directory paths.

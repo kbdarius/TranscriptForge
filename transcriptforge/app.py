@@ -34,6 +34,7 @@ from .settings import ContentProviderHistory, FilenameTemplateSettings, LiveReco
 from .speakers import SpeakerProfileStore, remove_review_sample
 from .speaker_names import commit_speaker_name_value, similar_speaker_names, speaker_name_choices, speaker_name_suggestions
 from .outlook_calendar import OutlookMeeting, meetings_on
+from .app_resources import application_icon_path
 from .instance_guard import AppInstanceGuard
 from .version import __version__
 from .window_recovery import install_window_recovery, restore_existing_window
@@ -42,7 +43,7 @@ NO_MEETING_SELECTION = "No meeting selected - use current workflow"
 
 class App(tk.Tk):
     def __init__(self, initial_input=None, auto_start=False, prompt_recording_folder=False, recording_folder=None, identify_speakers=False):
-        super().__init__(); self.title(f"TranscriptForge v{__version__}"); self.geometry("950x680"); self.events = queue.Queue(); self.controller = None; self.speaker_review = None; self.speaker_review_analysis = None; self._recent_speaker_names = []; self.output_history = OutputLocationHistory(); self.recording_settings = RecordingFolderSettings(); self.meeting_output_settings = MeetingOutputSettings(); self.outlook_meetings = []; self.outlook_meeting_date = datetime.now().date(); self.selected_outlook_meeting = None; self.outlook_loading = True; self.outlook_ready = False; self._outlook_fetch_started = False
+        super().__init__(); self.title(f"TranscriptForge v{__version__}"); self._set_application_icon(); self.geometry("950x680"); self.events = queue.Queue(); self.controller = None; self.speaker_review = None; self.speaker_review_analysis = None; self._recent_speaker_names = []; self.output_history = OutputLocationHistory(); self.recording_settings = RecordingFolderSettings(); self.meeting_output_settings = MeetingOutputSettings(); self.outlook_meetings = []; self.outlook_meeting_date = datetime.now().date(); self.selected_outlook_meeting = None; self.outlook_loading = True; self.outlook_ready = False; self._outlook_fetch_started = False
         self._scheduled_meeting_dialog = None; self._scheduled_meeting_combo = None; self._scheduled_meeting_var = None; self._scheduled_meeting_status = None; self._scheduled_speaker_limit_var = None; self._scheduled_meeting_user_selected = False; self._scheduled_meetings = []
         self.live_recording_settings = LiveRecordingFolderSettings()
         self.screen_displays = []; self._screenshots_for_recording = []; self._screenshot_counter = 0; self._screenshot_source_path = None; self._screenshot_announcement_token = 0
@@ -59,6 +60,15 @@ class App(tk.Tk):
         install_window_recovery(self)
     def _window_title(self, label):
         return f"TranscriptForge v{__version__} - {label}"
+    def _set_application_icon(self):
+        icon_path = application_icon_path()
+        if icon_path is None:
+            return
+        try:
+            self.iconbitmap(default=str(icon_path))
+            self.iconbitmap(str(icon_path))
+        except tk.TclError:
+            pass
     def _build(self):
         root = ttk.Frame(self, padding=12); root.pack(fill="both", expand=True); root.columnconfigure(1, weight=1)
         self._meeting_row(root, 0); self.input_entry = self._row(root, 1, "Input file", self.input_var, self._browse_input); self._folder_row(root, 2); self.filename_entry = self._row(root, 3, "Output filename", self.filename_var, None)

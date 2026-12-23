@@ -7,17 +7,17 @@ metadata:
   classification_evidence:
     - "The repository contains a maintained Python application package, a CLI, requirements, Windows setup scripts, and unit tests."
     - "The repository also contains user documentation, an installation guide, a current-state report, a feasibility plan, and a project proposal."
-  version: "1.21.0"
+  version: "1.22.0"
   status: "current"
   created_date: "2026-09-25"
-  last_updated: "2026-12-21"
+  last_updated: "2026-12-23"
   target_root: 'D:\OneDrive\OneDrive - stryten.com\Code\Other\TOOLS\TranscriptForge'
-  context_file: "TRANSCRIPTFORGE_CONTEXT_v1.21.0.yaml"
+  context_file: "TRANSCRIPTFORGE_CONTEXT_v1.22.0.yaml"
   source_snapshot:
     type: "inventory_snapshot"
-    value: "Updated 2026-12-21 from the working tree at application version 0.37.0; adds a persistent master switch that disables all AI summary features across desktop and CLI workflows."
+    value: "Updated 2026-12-23 from the working tree at application version 0.38.3; includes the TranscriptForge icon in the Tkinter window and packaged executable."
   coverage_limits:
-    - "This snapshot documents the working tree at application version 0.37.0; verify claims against current source and tests after later changes."
+    - "This snapshot documents the working tree at application version 0.38.3; verify claims against current source and tests after later changes."
     - "Live screenshot capture records the saved-audio timeline, excluding paused intervals. Windows multi-display selection and display switching were not exercised during this source and unit-test update."
     - "Window recovery is tested with native Windows/Tk windows and simulated unavailable monitor positions. The original intermittent taskbar failure and physical display unplugging were not reproduced."
     - "GitHub Copilot availability depends on local SDK installation, Copilot CLI sign-in, plan allowance, network access, model rollout, and organization policy."
@@ -69,6 +69,7 @@ project_components:
     constraints:
       - "The application is Windows-first and uses the standard-library Tkinter UI."
       - "The window title reads its version from transcriptforge/version.py."
+      - "The Tk window and taskbar use assets/TranscriptForge.ico, located for source runs, PyInstaller bundles, and the installed executable."
       - "Manual relaunch restores the existing Windows window and active dialog without restarting jobs. Startup, map, and focus events repair misplaced Tk windows; intentional minimization and background-scan focus behavior are preserved."
 
   - name: "Guided Windows setup"
@@ -340,14 +341,24 @@ file_structure:
   key_paths:
     - path: "AGENTS.md"
       purpose: "Repository-specific versioning, test, documentation, and context-maintenance instructions."
-    - path: "TRANSCRIPTFORGE_CONTEXT_v1.21.0.yaml"
+    - path: "TRANSCRIPTFORGE_CONTEXT_v1.22.0.yaml"
       purpose: "Versioned project map, source routing, workflows, dependencies, and constraints."
+    - path: "transcriptforge/app_resources.py"
+      purpose: "Locates the application icon in source runs, PyInstaller bundles, and installed Windows builds."
+    - path: "assets/TranscriptForge.ico"
+      purpose: "Shared desktop-window, taskbar, and executable icon."
     - path: "README.md"
       purpose: "Current user-facing overview, guided setup, usage, speaker workflow, CLI examples, and local-data behavior."
     - path: "requirements.txt"
       purpose: "Direct Python runtime dependency declarations."
     - path: "Setup_TranscriptForge.bat"
       purpose: "Bootstraps Python when needed, checks Tkinter and pip, and launches the guided setup wizard."
+    - path: "Build_Install_TranscriptForge.bat"
+      purpose: "Runs Build_Install_TranscriptForge.ps1 to build, install and open the current Windows app. After confirming the window, it refreshes the Start Menu shortcut and recycles older installed versions."
+    - path: "TranscriptForge.spec"
+      purpose: "Reusable PyInstaller configuration that bundles the window icon and reads the current application version."
+    - path: "TranscriptForgeEntry.py"
+      purpose: "GUI entry point used to package the Windows executable."
     - path: "transcriptforge/setup_wizard.py"
       purpose: "Staged Tkinter setup UI, dependency/model installation workers, import checks, and IT support reporting."
     - path: "Run_TranscriptForge.bat"
@@ -399,7 +410,7 @@ source_of_truth:
     - path: "DOC/SPEAKER_RECOGNITION_CURRENT_STATE.md"
       supports: "Speaker-recognition status and documented limitations, checked against source and tests."
   derived:
-    - path: "TRANSCRIPTFORGE_CONTEXT_v1.21.0.yaml"
+    - path: "TRANSCRIPTFORGE_CONTEXT_v1.22.0.yaml"
       derived_from:
         - "AGENTS.md"
         - "README.md"
@@ -940,7 +951,7 @@ ai_navigation:
     - step: 2
       action: "Use this context file to route the task to relevant sources."
       sources:
-        - "TRANSCRIPTFORGE_CONTEXT_v1.21.0.yaml"
+        - "TRANSCRIPTFORGE_CONTEXT_v1.22.0.yaml"
     - step: 3
       action: "Verify current behavior against implementation and relevant tests; consult user documentation for supported workflows."
       sources:
