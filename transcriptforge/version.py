@@ -1,3 +1,3 @@
 """TranscriptForge version information."""
 
-__version__ = "0.38.5"
+__version__ = "0.39.0"

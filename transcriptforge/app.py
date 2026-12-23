@@ -29,7 +29,7 @@ from .models_cache import MODEL_NAMES, cache_dir, download_model, model_availabl
 from .output import append_markdown_content, sanitize_output_filename
 from .output import timestamp as format_timestamp
 from .recording import PlaybackAudioRecorder
-from .screenshots import available_displays, capture_display
+from .screenshots import capture_display, select_area
 from .settings import ContentProviderHistory, FilenameTemplateSettings, LiveRecordingFolderSettings, MeetingOutputSettings, OutputLocationHistory, PreferencesSettings, RecordingFolderSettings, RecordingHistory, SampleRejectionStore
 from .speakers import SpeakerProfileStore, remove_review_sample
 from .speaker_names import commit_speaker_name_value, similar_speaker_names, speaker_name_choices, speaker_name_suggestions
@@ -43,11 +43,15 @@ NO_MEETING_SELECTION = "No meeting selected - use current workflow"
 
 class App(tk.Tk):
     def __init__(self, initial_input=None, auto_start=False, prompt_recording_folder=False, recording_folder=None, identify_speakers=False):
+        if sys.platform == "win32":
+            # Match mss physical pixel coordinates before Tk creates a window.
+            import ctypes
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
         super().__init__(); self.title(f"TranscriptForge v{__version__}"); self._set_application_icon(); self.geometry("950x680"); self.events = queue.Queue(); self.controller = None; self.speaker_review = None; self.speaker_review_analysis = None; self._recent_speaker_names = []; self.output_history = OutputLocationHistory(); self.recording_settings = RecordingFolderSettings(); self.meeting_output_settings = MeetingOutputSettings(); self.outlook_meetings = []; self.outlook_meeting_date = datetime.now().date(); self.selected_outlook_meeting = None; self.outlook_loading = True; self.outlook_ready = False; self._outlook_fetch_started = False
         self._scheduled_meeting_dialog = None; self._scheduled_meeting_combo = None; self._scheduled_meeting_var = None; self._scheduled_meeting_status = None; self._scheduled_speaker_limit_var = None; self._scheduled_meeting_user_selected = False; self._scheduled_meetings = []
         self.live_recording_settings = LiveRecordingFolderSettings()
-        self.screen_displays = []; self._screenshots_for_recording = []; self._screenshot_counter = 0; self._screenshot_source_path = None; self._screenshot_announcement_token = 0
-        self.screen_display_var = tk.StringVar(value="")
+        self.capture_area = None
+        self._screenshots_for_recording = []; self._screenshot_counter = 0; self._screenshot_source_path = None; self._screenshot_announcement_token = 0
         self.content_provider_history = ContentProviderHistory()
         default_live_folder = self.live_recording_settings.folder or self.recording_settings.folder or str(Path.home() / "Recordings")
         self.live_recording_folder_var = tk.StringVar(value=default_live_folder)
@@ -80,14 +84,14 @@ class App(tk.Tk):
         self.recording_state_label = tk.Label(status_row, textvariable=self.recording_state_var, padx=8, pady=3, bg="#5f6368", fg="white")
         self.recording_state_label.grid(row=0, column=1, sticky="e")
         self.log = tk.Text(root, height=15, state="disabled", wrap="word"); self.log.grid(row=7, column=0, columnspan=4, sticky="nsew", pady=8); root.rowconfigure(7, weight=1)
-        ttk.Label(root, text="Screen for screenshots").grid(row=8, column=0, sticky="w", pady=4)
-        self.screen_display_combo = ttk.Combobox(root, textvariable=self.screen_display_var, state="readonly")
-        self.screen_display_combo.grid(row=8, column=1, sticky="ew", pady=4)
-        self.screen_refresh_button = ttk.Button(root, text="Refresh screens", command=self._refresh_screen_displays)
-        self.screen_refresh_button.grid(row=8, column=2, padx=5)
+        ttk.Label(root, text="Screenshots").grid(row=8, column=0, sticky="w", pady=4)
+        self.area_label = ttk.Label(root, text="Select an area on any screen, then take pictures while recording.")
+        self.area_label.grid(row=8, column=1, sticky="w", pady=4)
+        self.area_button = ttk.Button(root, text="Select area", command=self._select_capture_area)
+        self.area_button.grid(row=8, column=2, padx=5)
         self.take_screenshot_button = ttk.Button(root, text="Take picture", command=self._take_meeting_screenshot, state="disabled")
         self.take_screenshot_button.grid(row=8, column=3, padx=5)
-        self._refresh_screen_displays()
+        self._update_screenshot_controls()
         self.new_button = ttk.Button(root, text="New transcription", command=self._new_transcription); self.new_button.grid(row=9, column=0, sticky="w")
         actions = ttk.Frame(root); actions.grid(row=9, column=1, columnspan=3, sticky="e")
         self.record_button = ttk.Button(actions, text="Record system audio", command=self._toggle_live_recording); self.record_button.pack(side="left", padx=4); self._job_controls.append(self.record_button)
@@ -1422,17 +1426,19 @@ class App(tk.Tk):
         else:
             self._start_live_recording()
 
-    def _refresh_screen_displays(self):
-        previous = self.screen_display_var.get()
+    def _select_capture_area(self):
+        self.withdraw()
         try:
-            self.screen_displays = available_displays()
-        except (OSError, RuntimeError) as exc:
-            self.screen_displays = []
-            self._write_log(f"Screen capture is unavailable: {exc}")
-        labels = [display.label for display in self.screen_displays]
-        self.screen_display_combo.configure(values=labels, state="readonly" if labels else "disabled")
-        self.screen_display_var.set(previous if previous in labels else (labels[0] if labels else "No displays available"))
-        self._update_screenshot_controls()
+            area = select_area(self)
+        except (OSError, RuntimeError, tk.TclError) as exc:
+            self._write_log(f"Could not select screenshot area: {exc}")
+            return
+        finally:
+            self.deiconify()
+        if area is not None:
+            self.capture_area = area
+            self.area_label.configure(text=f"{area.width} × {area.height} pixels • Fixed area • Select again to redraw")
+            self._update_screenshot_controls()
 
     def _update_screenshot_controls(self):
         if not hasattr(self, "take_screenshot_button"):
@@ -1442,39 +1448,36 @@ class App(tk.Tk):
         controller_thread = getattr(getattr(self, "controller", None), "thread", None)
         busy = busy or (controller_thread is not None and controller_thread.is_alive())
         capture_active = state in {"recording", "paused"}
-        selection_state = "disabled" if busy or state not in {"idle", "recording", "paused"} else "readonly"
-        self.screen_display_combo.configure(state=selection_state if self.screen_displays else "disabled")
-        self.screen_refresh_button.configure(state="disabled" if busy or state not in {"idle", "recording", "paused"} else "normal")
-        selected = any(display.label == self.screen_display_var.get() for display in self.screen_displays)
+        self.area_button.configure(state="normal" if not busy and (capture_active or state == "idle") else "disabled")
+        selected = self.capture_area is not None
         self.take_screenshot_button.configure(state="normal" if capture_active and selected and not busy else "disabled")
 
     def _take_meeting_screenshot(self):
         recorder = self.live_recorder
         if recorder is None or self._live_recording_state not in {"recording", "paused"}:
             return
-        display = next((item for item in self.screen_displays if item.label == self.screen_display_var.get()), None)
-        if display is None:
-            return messagebox.showinfo(self._window_title("Choose a screen"), "Select a display before taking a picture.", parent=self)
+        if self.capture_area is None:
+            return
         self._screenshot_counter += 1
         path = recorder.output_path
         if path is None:
             return
         folder = path.with_name(f"{path.stem}_screenshots")
         image_path = folder / f"screenshot-{self._screenshot_counter:03d}.png"
-        self._pending_screenshot = (display, image_path, recorder)
+        self._pending_screenshot = (self.capture_area, image_path, recorder)
         self.take_screenshot_button.configure(state="disabled")
         self.withdraw()
         self.after(350, self._capture_pending_screenshot)
 
     def _capture_pending_screenshot(self):
-        display, image_path, recorder = self._pending_screenshot
+        area, image_path, recorder = self._pending_screenshot
         seconds = recorder.recorded_seconds
         image_path = image_path.with_name(
             f"{image_path.stem}-{format_timestamp(seconds).replace(':', '-')}.png"
         )
         error = None
         try:
-            width, height = capture_display(display.index, image_path)
+            width, height = capture_display(area, image_path)
         except (OSError, RuntimeError, ValueError) as exc:
             error = exc
             self._screenshot_counter -= 1
@@ -1487,7 +1490,7 @@ class App(tk.Tk):
             self.after_idle(self.take_screenshot_button.focus_set)
             return
         self._screenshots_for_recording.append((image_path, seconds))
-        message = f"Captured {display.label} at {format_timestamp(seconds)} ({width} x {height})."
+        message = f"Captured selected area at {format_timestamp(seconds)} ({width} x {height})."
         self.status_var.set(message)
         self._write_log(message)
         self._screenshot_announcement_token += 1
@@ -2034,7 +2037,10 @@ class App(tk.Tk):
         suggestions = getattr(combo, "_tf_suggestions", [])
         if not 0 <= index < len(suggestions):
             return
-        combo.set(suggestions[index])
+        self._apply_speaker_name(combo, suggestions[index], combos, names, recent_names)
+
+    def _apply_speaker_name(self, combo, name, combos, names, recent_names):
+        combo.set(name)
         combo.icursor(tk.END)
         combo._tf_suggestion_index = -1
         self._hide_speaker_name_suggestions(combo)
@@ -2177,7 +2183,7 @@ class App(tk.Tk):
         ttk.Label(frame, text=instructions, wraplength=720).pack(anchor="w", pady=(0, 4))
         ttk.Label(
             frame,
-            text="Type to filter names. Use Up/Down then Enter, or click a suggestion to select it. "
+            text="Double-click a suggested name to fill its row. Or type to filter, then click or use Up/Down and Enter. "
             "A typed guest name stays when you click away or continue. Invitees are suggested first; "
             "names selected in this review move to the top.",
         ).pack(anchor="w", pady=(0, 10))
@@ -2237,11 +2243,20 @@ class App(tk.Tk):
                 )
             else:
                 hint = ""
-            ttk.Label(row, text=hint).pack(side="left", padx=4)
+            hint_label = ttk.Label(row, text=hint)
+            hint_label.pack(side="left", padx=4)
             variable = tk.StringVar()
             name_vars[cluster.identifier] = variable
             combo = ttk.Combobox(row, textvariable=variable, values=choices, width=24, state="normal")
             combo.pack(side="right", fill="x", expand=True)
+            if suggestion and cluster.suggestion_score is not None:
+                hint_label.configure(cursor="hand2", foreground="#005a9e")
+                hint_label.bind(
+                    "<Double-Button-1>",
+                    lambda _event, widget=combo, name=suggestion: self._apply_speaker_name(
+                        widget, name, name_combos, existing_names, recent_names
+                    ),
+                )
             def prepare_name_combo(_event, widget=combo):
                 active_name_combo[0] = widget
                 refresh_matches_button.configure(state="normal")

@@ -7,17 +7,17 @@ metadata:
   classification_evidence:
     - "The repository contains a maintained Python application package, a CLI, requirements, Windows setup scripts, and unit tests."
     - "The repository also contains user documentation, an installation guide, a current-state report, a feasibility plan, and a project proposal."
-  version: "1.22.2"
+  version: "1.23.0"
   status: "current"
   created_date: "2026-09-25"
   last_updated: "2026-12-23"
   target_root: 'D:\OneDrive\OneDrive - stryten.com\Code\Other\TOOLS\TranscriptForge'
-  context_file: "TRANSCRIPTFORGE_CONTEXT_v1.22.2.yaml"
+  context_file: "TRANSCRIPTFORGE_CONTEXT_v1.23.0.yaml"
   source_snapshot:
     type: "inventory_snapshot"
-    value: "Updated 2026-12-23 from the working tree at application version 0.38.5; The legacy Resemblyzer checkpoint is converted in a temporary directory only after verifying the exact model SHA-256. Saved profiles are unchanged. Input file Browse opens the saved live recording folder first, then the scheduled folder or home if unavailable."
+    value: "Updated 2026-12-23 from the working tree at application version 0.39.0; Double-clicking a suggested speaker fills only its editable name field without changing Learn or submitting review. The legacy Resemblyzer checkpoint is converted in a temporary directory only after verifying the exact model SHA-256. Saved profiles are unchanged. Input file Browse opens the saved live recording folder first, then the scheduled folder or home if unavailable."
   coverage_limits:
-    - "This snapshot documents the working tree at application version 0.38.5; verify claims against current source and tests after later changes."
+    - "This snapshot documents the working tree at application version 0.39.0; verify claims against current source and tests after later changes."
     - "Live screenshot capture records the saved-audio timeline, excluding paused intervals. Windows multi-display selection and display switching were not exercised during this source and unit-test update."
     - "Window recovery is tested with native Windows/Tk windows and simulated unavailable monitor positions. The original intermittent taskbar failure and physical display unplugging were not reproduced."
     - "GitHub Copilot availability depends on local SDK installation, Copilot CLI sign-in, plan allowance, network access, model rollout, and organization policy."
@@ -117,7 +117,7 @@ project_components:
 
   - name: "Meeting screenshot capture"
     path: "transcriptforge/screenshots.py"
-    purpose: "Captures a user-selected physical display during live system-audio recording and embeds each PNG with its audio-timeline timestamp in the transcript."
+    purpose: "Captures a reusable user-drawn rectangle during live system-audio recording and embeds each PNG with its audio-timeline timestamp in the transcript."
     critical: false
     authoritative_sources:
       - "transcriptforge/screenshots.py"
@@ -132,7 +132,7 @@ project_components:
       - "mss"
       - "Pillow"
     constraints:
-      - "The user chooses one physical display; the application hides briefly for the capture so its own window is not included when it occupies that display."
+      - "Select area lets the user drag a fixed box on any one screen. Escape keeps the prior box; the application hides briefly for the capture so its own window is not included when it overlaps the box."
       - "Capture timestamps use recorded audio duration and exclude paused intervals to align with transcript segment times."
       - "PNG files are copied beside the final transcript in a sibling folder named <transcript stem>_images and referenced by relative Markdown image links."
       - "Only screenshots captured during live recording are associated; a different input file will not receive those captures."
@@ -342,7 +342,7 @@ file_structure:
   key_paths:
     - path: "AGENTS.md"
       purpose: "Repository-specific versioning, test, documentation, and context-maintenance instructions."
-    - path: "TRANSCRIPTFORGE_CONTEXT_v1.22.2.yaml"
+    - path: "TRANSCRIPTFORGE_CONTEXT_v1.23.0.yaml"
       purpose: "Versioned project map, source routing, workflows, dependencies, and constraints."
     - path: "transcriptforge/app_resources.py"
       purpose: "Locates the application icon in source runs, PyInstaller bundles, and installed Windows builds."
@@ -371,7 +371,7 @@ file_structure:
     - path: "transcriptforge/recording.py"
       purpose: "Background Windows playback loopback recording and PCM WAV output."
     - path: "transcriptforge/screenshots.py"
-      purpose: "Enumeration of physical displays and PNG capture for live meeting context."
+      purpose: "Multi-monitor area picker and PNG capture for live meeting context."
     - path: "transcriptforge/instance_guard.py"
       purpose: "Per-session Windows event marker preventing duplicate desktop application windows."
     - path: "transcriptforge/window_recovery.py"
@@ -411,7 +411,7 @@ source_of_truth:
     - path: "DOC/SPEAKER_RECOGNITION_CURRENT_STATE.md"
       supports: "Speaker-recognition status and documented limitations, checked against source and tests."
   derived:
-    - path: "TRANSCRIPTFORGE_CONTEXT_v1.22.2.yaml"
+    - path: "TRANSCRIPTFORGE_CONTEXT_v1.23.0.yaml"
       derived_from:
         - "AGENTS.md"
         - "README.md"
@@ -487,7 +487,7 @@ workflows:
     steps:
       - "Start background WASAPI loopback capture and write a PCM WAV in the configured folder."
       - "Optionally pause and resume capture; an amber text indicator states when audio is not being saved."
-      - "Choose a physical display and click Take picture during recording or pause; the app hides briefly and captures a PNG timestamped on the saved audio timeline."
+      - "Select area, drag a rectangle on any one display, then click Take picture during recording or pause; the app hides briefly and captures a PNG timestamped on the saved audio timeline."
       - "Select Stop & transcribe when the meeting ends; TranscriptForge finalizes the WAV before proceeding."
       - "Carry the current meeting selection into the ordinary speaker-review and transcription flow."
       - "After transcription, copy the PNG images beside the final Markdown in <transcript stem>_images and embed them with their timestamps in a Screenshots section."
@@ -952,7 +952,7 @@ ai_navigation:
     - step: 2
       action: "Use this context file to route the task to relevant sources."
       sources:
-        - "TRANSCRIPTFORGE_CONTEXT_v1.22.2.yaml"
+        - "TRANSCRIPTFORGE_CONTEXT_v1.23.0.yaml"
     - step: 3
       action: "Verify current behavior against implementation and relevant tests; consult user documentation for supported workflows."
       sources:

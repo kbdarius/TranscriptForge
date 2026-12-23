@@ -143,26 +143,27 @@ class RecordingControlTests(unittest.TestCase):
             awaiting_transcription=False,
             _pending_live_transcription=False,
             controller=None,
-            screen_displays=[SimpleNamespace(label="Display 1")],
-            screen_display_var=_FakeVariable("Display 1"),
-            screen_display_combo=_FakeCombo(),
-            screen_refresh_button=_FakeButton(),
+            capture_area=None,
+            area_button=_FakeButton(),
             take_screenshot_button=_FakeButton(),
         )
         state._update_screenshot_controls = MethodType(App._update_screenshot_controls, state)
 
         App._update_screenshot_controls(state)
         self.assertEqual(state.take_screenshot_button.options["state"], "disabled")
-        self.assertEqual(state.screen_display_combo.configure_options["state"], "readonly")
+        self.assertEqual(state.area_button.options["state"], "normal")
 
         state._live_recording_state = "paused"
+        App._update_screenshot_controls(state)
+        self.assertEqual(state.take_screenshot_button.options["state"], "disabled")
+        state.capture_area = object()
         App._update_screenshot_controls(state)
         self.assertEqual(state.take_screenshot_button.options["state"], "normal")
 
         state.awaiting_transcription = True
         App._update_screenshot_controls(state)
         self.assertEqual(state.take_screenshot_button.options["state"], "disabled")
-        self.assertEqual(state.screen_display_combo.configure_options["state"], "disabled")
+        self.assertEqual(state.area_button.options["state"], "disabled")
 
     def test_pause_and_resume_keep_focus_on_the_same_button(self):
         recorder = SimpleNamespace(pause=Mock(return_value=True), resume=Mock(return_value=True))
@@ -853,6 +854,7 @@ class ScheduledMeetingDialogTests(unittest.TestCase):
             _hide_speaker_name_suggestions=lambda _combo: None,
             _remember_speaker_name=App._remember_speaker_name,
         )
+        app._apply_speaker_name = App._apply_speaker_name.__get__(app)
         current._tf_suggestions = names
 
         App._select_speaker_name_suggestion(
