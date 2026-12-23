@@ -26,7 +26,7 @@ from .configuration import export_configuration, import_configuration
 from .media import SUPPORTED_EXTENSIONS, source_requires_download
 from .meeting_log import configure_meeting_log, is_managed_meeting_log, meeting_log_location
 from .models_cache import MODEL_NAMES, cache_dir, download_model, model_available
-from .output import append_markdown_content, sanitize_output_filename
+from .output import append_markdown_content, in_recording_inbox, sanitize_output_filename
 from .output import timestamp as format_timestamp
 from .recording import PlaybackAudioRecorder
 from .screenshots import capture_display, select_area
@@ -1806,7 +1806,7 @@ class App(tk.Tk):
             self._remember_selected_meeting_output(meeting)
         rename_target = source.with_name(output.stem + source.suffix)
         self.rename_overwrite = False
-        if self.rename_source.get() and rename_target.resolve() != source.resolve() and rename_target.exists():
+        if self.rename_source.get() and not in_recording_inbox(source) and rename_target.resolve() != source.resolve() and rename_target.exists():
             if not messagebox.askyesno(self._window_title("Replace existing media?"), f"Replace the existing media file?\n\n{rename_target}"): return
             self.rename_overwrite = True
         identify_speakers = self.identify_speakers.get() or meeting is not None or max_speakers is not None
@@ -1863,7 +1863,7 @@ class App(tk.Tk):
         if meeting is not None:
             self._remember_selected_meeting_output(meeting)
         rename_overwrite = False; rename_target = source.with_name(output.stem + source.suffix)
-        if self.rename_source.get() and rename_target.resolve() != source.resolve() and rename_target.exists():
+        if self.rename_source.get() and not in_recording_inbox(source) and rename_target.resolve() != source.resolve() and rename_target.exists():
             if not messagebox.askyesno(self._window_title("Replace existing media?"), f"Replace the existing media file?\n\n{rename_target}"):
                 return
             rename_overwrite = True
@@ -2427,7 +2427,7 @@ class App(tk.Tk):
         source = getattr(self, "active_source", None)
         if source:
             try:
-                final_media = source.with_name(output.stem + source.suffix) if output and self.rename_source.get() else None
+                final_media = getattr(self.controller, "final_media", None) if output else None
                 RecordingHistory().update(source, status, output, final_media)
             except OSError as exc:
                 self._write_log(f"Could not update recording history: {exc}")

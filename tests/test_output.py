@@ -1,10 +1,47 @@
 import tempfile
 import unittest
+from unittest.mock import patch
+from transcriptforge.output import save_transcript
 from pathlib import Path
 from transcriptforge.models import Segment, ProcessingStats
 from transcriptforge.output import append_markdown_content, render_markdown, atomic_write, rename_media_to_match_output, sanitize_output_filename, save_screenshots
 
 class OutputTests(unittest.TestCase):
+    def test_archive_only_after_save_and_preserve_collisions(self):
+        with tempfile.TemporaryDirectory() as d, patch("transcriptforge.output.LiveRecordingFolderSettings") as settings:
+            inbox = Path(d)
+            settings.return_value.folder = d
+            source = inbox / "raw.mp4"
+            source.write_bytes(b"new")
+            output = inbox / "notes.md"
+            with patch("transcriptforge.output.atomic_write", side_effect=OSError("full")):
+                with self.assertRaises(OSError):
+                    save_transcript(source, output, str, self.fail, rename=True)
+            self.assertEqual(source.read_bytes(), b"new")
+            first = save_transcript(source, output, str, lambda _: None, rename=True)
+            self.assertEqual(first, inbox / "Processed" / "notes.mp4")
+            self.assertFalse(source.exists())
+            source.write_bytes(b"second")
+            second = save_transcript(source, output, str, lambda _: None, rename=True)
+            self.assertEqual(second.name, "notes (2).mp4")
+            self.assertEqual(output.read_text(), str(second))
+            self.assertEqual(first.read_bytes(), b"new")
+            self.assertEqual(second.read_bytes(), b"second")
+            self.assertEqual(save_transcript(second, output, str, self.fail), second)
+
+    def test_archive_failure_keeps_original_and_corrects_source(self):
+        with tempfile.TemporaryDirectory() as d, patch("transcriptforge.output.LiveRecordingFolderSettings") as settings:
+            settings.return_value.folder = d
+            source = Path(d) / "raw.wav"
+            source.touch()
+            (Path(d) / "Processed").touch()
+            output = Path(d) / "notes.md"
+            logs = []
+            self.assertEqual(save_transcript(source, output, str, logs.append), source)
+            self.assertTrue(source.exists())
+            self.assertEqual(output.read_text(), str(source))
+            self.assertIn("Warning", logs[0])
+
     def test_render_and_atomic_write(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "meeting.md"; content = render_markdown(Path("meeting.mp4"), "small.en", "en", 9.64, [Segment(0, 2.5, "Hello")], ProcessingStats(), Path(d) / "models"); atomic_write(path, content)

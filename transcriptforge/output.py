@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from .models import Segment, ProcessingStats
+from .settings import LiveRecordingFolderSettings
 
 _INVALID_FILENAME_CHARACTERS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _RESERVED_FILENAME_STEMS = {
@@ -93,6 +94,46 @@ def append_markdown_content(path: Path, provider: str, content: str) -> None:
     separator = "\n" if existing.endswith("\n") else "\n\n"
     addition = f"## Additional content\n\n**Provided by:** {clean_provider}\n\n{clean_content}\n"
     atomic_write(path, existing + separator + addition)
+
+
+def in_recording_inbox(source: Path) -> bool:
+    folder = LiveRecordingFolderSettings().folder
+    return bool(folder and source.resolve().parent == Path(folder).expanduser().resolve())
+
+
+def save_transcript(source, output, render, log, *, rename=False, overwrite=False):
+    """Commit Markdown before moving inbox media; leave other folders alone."""
+    if not in_recording_inbox(source):
+        media = source
+        if rename:
+            try:
+                media = rename_media_to_match_output(source, output, overwrite)
+            except OSError as exc:
+                log(f"Warning: source media could not be renamed: {exc}")
+        atomic_write(output, render(media))
+        return media
+
+    folder = source.parent / "Processed"
+    stem = output.stem if rename else source.stem
+    target = folder / (stem + source.suffix)
+    number = 2
+    while target.exists():
+        target = folder / f"{stem} ({number}){source.suffix}"
+        number += 1
+    atomic_write(output, render(target))
+    try:
+        folder.mkdir(exist_ok=True)
+        if os.name == "nt":
+            source.rename(target)  # Windows refuses to replace a concurrent arrival.
+        else:
+            os.link(source, target)
+            source.unlink()
+    except OSError as exc:
+        log(f"Warning: transcript saved but recording could not move to Processed: {exc}")
+        atomic_write(output, render(source))
+        return source
+    log(f"Moved processed recording to {target}")
+    return target
 
 
 def rename_media_to_match_output(source: Path, output: Path, overwrite: bool = False) -> Path:

@@ -17,7 +17,7 @@ from .copilot_summary import CopilotSummaryClient, DEFAULT_PROJECT_CONTEXT, MODE
 from .media import SUPPORTED_EXTENSIONS, decode_to_wav, temporary_work_dir
 from .meeting_log import configure_meeting_log, index_saved_meeting, meeting_log_status, protect_meeting_log
 from .models_cache import MODEL_NAMES, cache_dir, download_model, load_model, model_available
-from .output import atomic_write, render_markdown
+from .output import atomic_write, render_markdown, save_transcript
 from .settings import FilenameTemplateSettings, OutputLocationHistory, PreferencesSettings, settings_dir
 from .speakers import SpeakerProfileStore, analyze_speakers, apply_speaker_names, fill_unknown_speakers_from_neighbors, refine_unresolved_clusters, save_confirmed_profiles, write_review_samples
 from .transcription import transcribe_samples
@@ -158,7 +158,11 @@ def _transcribe(args) -> int:
             elif args.copilot_summary:
                 _emit(args.json_events, "log", message="AI summary features are disabled in local preferences. No transcript text was sent.")
             protect_meeting_log(output)
-            atomic_write(output, render_markdown(source, args.model, args.language, len(samples) / rate, segments, stats, cache_dir(), not args.no_timestamps, summary))
+            save_transcript(
+                source, output,
+                lambda media: render_markdown(media, args.model, args.language, len(samples) / rate, segments, stats, cache_dir(), not args.no_timestamps, summary),
+                lambda message: _emit(args.json_events, "log", message=message),
+            )
             log_status = meeting_log_status(output)
             if log_status:
                 _emit(args.json_events, "log", message=log_status)
