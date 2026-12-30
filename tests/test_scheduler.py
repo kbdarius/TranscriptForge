@@ -8,6 +8,24 @@ from transcriptforge import scheduler
 
 
 class ScheduledScanTests(unittest.TestCase):
+    def test_ignore_persists_at_same_path_after_sync_and_allows_explicit_requeue(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            source = folder / "meeting.mp4"
+            ledger = folder / "history.json"
+            history = scheduler.RecordingHistory(ledger)
+            source.write_bytes(b"original")
+            history.update(source, "ignored")
+            source.unlink()
+            source.write_bytes(b"re-synced copy")
+
+            history = scheduler.RecordingHistory(ledger)
+            self.assertIsNone(scheduler.find_new_recording(folder, history, minimum_age_minutes=-1))
+            history.update(source, "retry")
+            history = scheduler.RecordingHistory(ledger)
+            self.assertTrue(history.is_retry(source))
+            self.assertEqual(scheduler.find_new_recording(folder, history, minimum_age_minutes=-1), source)
+
     def setUp(self):
         app_running = patch.object(scheduler, "is_desktop_app_running", return_value=False)
         app_running.start()

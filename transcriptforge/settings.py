@@ -451,6 +451,15 @@ class RecordingHistory:
             self.records = []
 
     def has_completed(self, source: Path) -> bool:
+        # Ignore is a decision about this inbox path, not its current sync metadata.
+        resolved = os.path.normcase(str(source.resolve()))
+        if any(
+            item.get("status") == "ignored"
+            and os.path.normcase(item.get("original_path") or "") == resolved
+            for item in self.records
+            if isinstance(item.get("original_path"), str)
+        ):
+            return True
         try:
             key = self.fingerprint(source)
         except OSError:
@@ -471,10 +480,17 @@ class RecordingHistory:
     def update(self, source: Path, status: str, output: Path | None = None, final_media: Path | None = None) -> None:
         resolved = str(source.resolve())
         key = self.fingerprint(source) if source.exists() else resolved
-        record = next((item for item in self.records if item.get("fingerprint") == key or item.get("original_path") == resolved), None)
+        record = next((
+            item for item in self.records
+            if item.get("fingerprint") == key
+            or (isinstance(item.get("original_path"), str)
+                and os.path.normcase(item["original_path"]) == os.path.normcase(resolved))
+        ), None)
         if record is None:
             record = {"fingerprint": key, "original_path": str(source.resolve())}
             self.records.append(record)
+        if status == "retry":
+            record["fingerprint"] = key
         record["status"] = status
         if source.exists():
             record["source_mtime"] = source.stat().st_mtime

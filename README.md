@@ -2,7 +2,7 @@
 
 TranscriptForge is a local-first Windows desktop application for turning an audio or video file into a timestamped Markdown transcript. Audio is decoded locally with the FFmpeg executable supplied by `imageio-ffmpeg`, then passed to local Whisper by default. Optional GPT-Transcribe uploads audio to OpenAI. Summary settings are independent.
 
-Current version is `0.42.0`.
+Current version is `0.42.1`.
 
 ### Desktop transcription engine
 
@@ -108,7 +108,7 @@ Setup includes **Export configuration** and **Import configuration**. The portab
 
 The [example configuration](example%20configuration/README.md) folder contains batch files for creating and importing a private configuration package. The package is ignored by Git because it contains sensitive voice-learning data. Copy that private `.tfconfig` file to the destination PC alongside the setup batch file; do not commit it or send it through an untrusted channel.
 
-When a scheduled scan finds a recording, TranscriptForge first asks whether to **Transcribe**, **Ignore**, or **Delete** it. **Ignore** keeps the audio in the recording folder and prevents future scans from selecting it. **Delete** asks for confirmation, removes the audio from that folder, and keeps a `deleted` history entry. History includes **Unignore / requeue**, which restores an ignored recording (or a pending recording left for later) to the next scan.
+When a scheduled scan finds a recording, TranscriptForge first asks whether to **Transcribe**, **Ignore**, or **Delete** it. **Ignore** keeps the audio in the recording folder and suppresses prompts for that filename in that folder, even if syncing changes its timestamp or replaces the local copy. **Delete** asks for confirmation, removes the audio from that folder, and keeps a `deleted` history entry. History includes **Unignore / requeue**, which restores an ignored recording (or a pending recording left for later) to the next scan.
 
 After a transcription finishes, use **Add content** to append messages or other manually supplied material. Choose an existing speaker from the editable **Provided by** dropdown or type a new name. The last selected provider is remembered and preselected next time; the ten most recently used names stay at the top of the dropdown, followed by **Unknown** and the remaining names alphabetically. This local history is stored in `%LOCALAPPDATA%\LocalAudioTranscriber\content-provider-history.json` and is not included in portable configuration packages. The content is added under an `Additional content` section and is not used for voice-profile learning.
 
