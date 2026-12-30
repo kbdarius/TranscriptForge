@@ -8,6 +8,7 @@ from urllib.parse import quote
 
 from .models import Segment, ProcessingStats
 from .settings import LiveRecordingFolderSettings
+from .relay_archive import archive
 
 _INVALID_FILENAME_CHARACTERS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _RESERVED_FILENAME_STEMS = {
@@ -103,8 +104,16 @@ def in_recording_inbox(source: Path) -> bool:
     return bool(folder and source.resolve().parent == Path(folder).expanduser().resolve())
 
 
-def save_transcript(source, output, render, log, *, rename=False, overwrite=False):
+def save_transcript(source, output, render, log, *, rename=False, overwrite=False, archive_sha=None):
     """Commit Markdown before moving inbox media; leave other folders alone."""
+    if archive_sha is not None:
+        target = source.parent / "Processed" / source.name
+        atomic_write(output, render(target))
+        actual = archive(source, archive_sha, log)
+        if actual != target:
+            atomic_write(output, render(actual))
+        return actual
+
     if not in_recording_inbox(source):
         media = source
         if rename:

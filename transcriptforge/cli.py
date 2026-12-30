@@ -100,6 +100,8 @@ def _transcribe(args) -> int:
     if not model_available(args.model):
         raise ValueError(f"Model {args.model} is not cached; download it in the GUI or run: python -m transcriptforge.cli models download {args.model}")
     _emit(args.json_events, "started", version=__version__, path=str(source))
+    from .relay_archive import capture_recording
+    archive_sha = capture_recording(source)
     review_dir = _pending_dir(source)
     try:
         with temporary_work_dir() as temporary:
@@ -161,7 +163,7 @@ def _transcribe(args) -> int:
             save_transcript(
                 source, output,
                 lambda media: render_markdown(media, args.model, args.language, len(samples) / rate, segments, stats, cache_dir(), not args.no_timestamps, summary),
-                lambda message: _emit(args.json_events, "log", message=message),
+                lambda message: _emit(args.json_events, "log", message=message), archive_sha=archive_sha,
             )
             log_status = meeting_log_status(output)
             if log_status:

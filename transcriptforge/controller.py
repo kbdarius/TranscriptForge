@@ -154,6 +154,8 @@ class TranscriptionController:
                 self._emit("source_ready", source)
                 self._emit("status", "OneDrive download complete. Starting transcription...")
                 self._emit("log", "OneDrive download complete. Continuing automatically.")
+            from .relay_archive import capture_recording
+            archive_sha = capture_recording(source)
             with temporary_work_dir() as temp:
                 wav = decode_to_wav(source, Path(temp)); self._emit("status", "Decoded audio")
                 samples, rate = read_wav(wav)
@@ -238,7 +240,7 @@ class TranscriptionController:
                     source, output,
                     lambda media: render_markdown(media, model_name, language, len(samples) / rate, segments, stats, cache_dir(), include_timestamps, summary, saved_screenshots),
                     lambda message: self._emit("log", message),
-                    rename=rename_source, overwrite=overwrite_media,
+                    rename=rename_source, overwrite=overwrite_media, archive_sha=archive_sha,
                 )
                 log_status = meeting_log_status(output)
                 if log_status:

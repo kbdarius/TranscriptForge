@@ -80,6 +80,7 @@ class App(tk.Tk):
         root = ttk.Frame(self, padding=12); root.pack(fill="both", expand=True); root.columnconfigure(1, weight=1)
         self._meeting_row(root, 0); self.input_entry = self._row(root, 1, "Input file", self.input_var, self._browse_input); self._folder_row(root, 2); self.filename_entry = self._row(root, 3, "Output filename", self.filename_var, None)
         ttk.Label(root, textvariable=self.transcription_engine).grid(row=4, column=0, sticky="w", pady=5); self.model_combo = ttk.Combobox(root, textvariable=self.model_var, values=MODEL_NAMES, state="readonly"); self.model_combo.grid(row=4, column=1, sticky="ew", pady=5); self.download_button = ttk.Button(root, text="Download model", command=self._download); self.download_button.grid(row=4, column=2, padx=5); self.setup_button = ttk.Button(root, text="⚙", width=3, command=self._open_setup); self.setup_button.grid(row=1, column=3, padx=(8, 0)); self._job_controls.extend([self.model_combo, self.download_button, self.setup_button])
+        self.archive_through_relay = tk.BooleanVar(value=False)
         self.retain = tk.BooleanVar(); self.include_timestamps = tk.BooleanVar(value=True); self.open_after = tk.BooleanVar(value=True); self.identify_speakers = tk.BooleanVar(value=False); self.rename_source = tk.BooleanVar(value=True)
         self.progress = ttk.Progressbar(root, mode="determinate"); self.progress.grid(row=5, column=0, columnspan=4, sticky="ew", pady=8)
         status_row = ttk.Frame(root); status_row.grid(row=6, column=0, columnspan=4, sticky="ew"); status_row.columnconfigure(0, weight=1)
@@ -431,6 +432,7 @@ class App(tk.Tk):
 
     def _load_preferences(self):
         preferences = PreferencesSettings().values
+        self.archive_through_relay.set(preferences.get("archive_through_relay") is True)
         if preferences.get("transcription_engine") == cloud.CLOUD:
             self.transcription_engine.set(cloud.CLOUD)
         if isinstance(preferences.get("language"), str): self.language_var.set(preferences["language"])
@@ -453,6 +455,7 @@ class App(tk.Tk):
     def _save_preferences(self):
         values = self._configuration_preferences()
         values["transcription_engine"] = self.transcription_engine.get()
+        values["archive_through_relay"] = self.archive_through_relay.get()
         PreferencesSettings().save(values)
     def _export_configuration(self):
         path = filedialog.asksaveasfilename(title=self._window_title("Export configuration"), defaultextension=".tfconfig", filetypes=[("TranscriptForge configuration", "*.tfconfig"), ("All files", "*.*")])
@@ -564,6 +567,8 @@ class App(tk.Tk):
         ttk.Checkbutton(frame, text="Open transcript after completion", variable=self.open_after).pack(anchor="w", pady=2)
         ttk.Checkbutton(frame, text="Identify speakers locally", variable=self.identify_speakers).pack(anchor="w", pady=2)
         ttk.Checkbutton(frame, text="Rename media to match output", variable=self.rename_source).pack(anchor="w", pady=2)
+        ttk.Checkbutton(frame, text="Archive through OneDriveRelay", variable=self.archive_through_relay).pack(anchor="w", pady=2)
+        ttk.Label(frame, text="Inbox recordings keep their original name. Move to Processed on OneDrive first, then on this PC.", wraplength=420).pack(anchor="w")
         ttk.Label(frame, text="Common filename", font=("TkDefaultFont", 9, "bold")).pack(anchor="w", pady=(12, 2))
         ttk.Label(frame, text="Select or add a recurring meeting name. Use adds YYYYMMDD-Name.md to the output filename.", wraplength=420).pack(anchor="w")
         template_var = tk.StringVar(); template_combo = ttk.Combobox(frame, textvariable=template_var, values=self.filename_templates.names, width=42); template_combo.pack(fill="x", pady=(4, 4))
